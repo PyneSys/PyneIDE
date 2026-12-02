@@ -193,7 +193,7 @@ export class ProviderService {
     });
   }
 
-  async pauseForCoreUpdate(): Promise<void> {
+  async pauseForPackageChange(): Promise<void> {
     this.paused = true;
     const hub = this.hub;
     this.hub = undefined;
@@ -209,7 +209,7 @@ export class ProviderService {
     await exited;
   }
 
-  resumeAfterCoreUpdate(): void {
+  resumeAfterPackageChange(): void {
     this.paused = false;
   }
 

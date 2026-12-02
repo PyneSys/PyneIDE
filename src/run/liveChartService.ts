@@ -67,7 +67,7 @@ export class LiveChartService implements vscode.Disposable {
   private readonly charts = new Map<string, LiveChart>();
   /** The number of each tab's latest launch. */
   private readonly launches = new Map<string, number>();
-  /** Python environments whose charts wait for a PyneCore update to end. */
+  /** Python environments whose charts wait for a package change to end. */
   private readonly paused = new Set<string>();
   private nextId = 1;
 
@@ -149,10 +149,10 @@ export class LiveChartService implements vscode.Disposable {
   }
 
   /**
-   * Stops the live charts of `pythonBin` for a PyneCore update. Their tabs stay
+   * Stops the live charts of `pythonBin` for a package change. Their tabs stay
    * open and start no run until the returned callback starts them again.
    */
-  async pauseForCoreUpdate(pythonBin: string): Promise<() => void> {
+  async pauseForPackageChange(pythonBin: string): Promise<() => void> {
     this.paused.add(pythonBin);
     const stopping: Promise<void>[] = [];
     for (const [chartKey, chart] of this.charts) {
@@ -206,7 +206,7 @@ export class LiveChartService implements vscode.Disposable {
       await stopRun(previous);
     }
     if (this.charts.get(chartKey) !== chart || chart.run) return;
-    // A PyneCore update is running: the chart starts on the new one after it
+    // A package change is running: the chart starts on the new packages after it
     if (this.paused.has(chart.env.pythonBin)) return;
     const launch = (this.launches.get(chartKey) ?? 0) + 1;
     this.launches.set(chartKey, launch);

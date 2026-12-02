@@ -19,6 +19,7 @@ import type { EnvManager } from '../env/manager';
 import { pyneBinPath } from '../env/uv';
 import { resolvePyneIdeWorkdir, resolveWorkspaceWorkdir } from '../env/workdirConfig';
 import { apiTarget, explainError, type NetworkTarget } from '../net/errors';
+import type { EnvironmentChange, EnvironmentRelease } from '../run/environmentRelease';
 import {
   fetchPluginDetail,
   fetchPluginIndex,
@@ -130,7 +131,8 @@ export class PluginService {
     private readonly context: vscode.ExtensionContext,
     private readonly manager: EnvManager,
     private readonly auth: AuthService,
-    private readonly output: vscode.OutputChannel
+    private readonly output: vscode.OutputChannel,
+    private readonly release: EnvironmentRelease
   ) {}
 
   dispose(): void {
@@ -145,7 +147,7 @@ export class PluginService {
     const key = manager.projectUri!.toString();
     let service = this.projects.get(key);
     if (!service) {
-      service = new PluginService(this.context, manager, this.auth, this.output);
+      service = new PluginService(this.context, manager, this.auth, this.output, this.release);
       this.projects.set(key, service);
       this.subscriptions.push(service.onDidChange(() => this.changeEmitter.fire()));
     }
@@ -374,23 +376,22 @@ export class PluginService {
 
   /**
    * Install (or update to) a catalogue package. Returns false when the user
-   * declined the trust prompt.
+   * declined the trust prompt or the restart of the environment's live charts.
    */
   async install(row: PluginRow): Promise<boolean> {
     const project = this.forResource();
     if (project !== this) return project.install(row);
-    await this.requireInstallableEnvironment();
+    const pythonBin = await this.requireInstallableEnvironment();
     if (row.blockedReason) {
       throw new PluginActionError(row.blockedReason, 'pynecore');
     }
     if (!(await confirmUntrustedTier(row))) return false;
     const requirement = row.latestVersion ? `${row.package}==${row.latestVersion}` : row.package;
-    const verb = row.installed ? 'Updating' : 'Installing';
-    try {
-      await this.manager.installPackages([requirement], `PyneIDE: ${verb} ${row.package}…`);
-    } catch (err) {
-      throw new PluginActionError(err instanceof Error ? err.message : String(err), 'failed');
-    }
+    const [verb, gerund] = row.installed ? ['Update', 'Updating'] : ['Install', 'Installing'];
+    const changed = await this.changePackages(pythonBin, { verb, gerund: `${gerund} ${row.package}` }, () =>
+      this.manager.installPackages([requirement], `PyneIDE: ${gerund} ${row.package}…`)
+    );
+    if (!changed) return false;
     await this.rememberManaged(row.package, row.latestVersion ?? '');
     this.changeEmitter.fire();
     return true;
@@ -399,12 +400,11 @@ export class PluginService {
   async uninstall(row: PluginRow): Promise<void> {
     const project = this.forResource();
     if (project !== this) return project.uninstall(row);
-    await this.requireInstallableEnvironment();
-    try {
-      await this.manager.uninstallPackages([row.package], `PyneIDE: Removing ${row.package}…`);
-    } catch (err) {
-      throw new PluginActionError(err instanceof Error ? err.message : String(err), 'failed');
-    }
+    const pythonBin = await this.requireInstallableEnvironment();
+    const changed = await this.changePackages(pythonBin, { verb: 'Remove', gerund: `Removing ${row.package}` }, () =>
+      this.manager.uninstallPackages([row.package], `PyneIDE: Removing ${row.package}…`)
+    );
+    if (!changed) return;
     await this.forgetManaged(row.package);
     this.changeEmitter.fire();
   }
@@ -419,7 +419,20 @@ export class PluginService {
     return `pip install ${requirement}`;
   }
 
-  private async requireInstallableEnvironment(): Promise<void> {
+  /** A package operation with the environment's live processes stopped; false when it did not run. */
+  private async changePackages(
+    pythonBin: string,
+    change: EnvironmentChange,
+    operation: () => Promise<void>
+  ): Promise<boolean> {
+    try {
+      return await this.release(pythonBin, change, operation);
+    } catch (err) {
+      throw new PluginActionError(err instanceof Error ? err.message : String(err), 'failed');
+    }
+  }
+
+  private async requireInstallableEnvironment(): Promise<string> {
     if (!this.manager.managesEnvironment) {
       throw new PluginActionError(
         'PyneIDE does not install into user-provided environments — copy the install ' +
@@ -433,6 +446,7 @@ export class PluginService {
     if (!pythonBin) {
       throw new PluginActionError('The Python environment is not available.', 'no-environment');
     }
+    return pythonBin;
   }
 
   // --- managed-package bookkeeping ----------------------------------------
@@ -485,23 +499,24 @@ export class PluginService {
     return managed.filter((p) => !present.has(normalizePackageName(p.package)));
   }
 
-  /** Reinstall what a venv rebuild removed, in one uv call. */
-  async restoreManagedPlugins(plugins: ManagedPlugin[]): Promise<void> {
+  /**
+   * Reinstall what a venv rebuild removed, in one uv call. Returns false when
+   * the user declined the restart of the environment's live charts.
+   */
+  async restoreManagedPlugins(plugins: ManagedPlugin[]): Promise<boolean> {
     const project = this.forResource();
     if (project !== this) return project.restoreManagedPlugins(plugins);
-    if (plugins.length === 0) return;
-    await this.requireInstallableEnvironment();
+    if (plugins.length === 0) return true;
+    const pythonBin = await this.requireInstallableEnvironment();
     const requirements = plugins.map((p) => (p.version ? `${p.package}==${p.version}` : p.package));
-    try {
-      await this.manager.installPackages(
-        requirements,
-        `PyneIDE: Reinstalling ${plugins.length} plugin${plugins.length > 1 ? 's' : ''}…`
-      );
-    } catch (err) {
-      throw new PluginActionError(err instanceof Error ? err.message : String(err), 'failed');
-    }
+    const plural = plugins.length > 1 ? 's' : '';
+    const changed = await this.changePackages(pythonBin, { verb: 'Reinstall', gerund: `Reinstalling plugin${plural}` }, () =>
+      this.manager.installPackages(requirements, `PyneIDE: Reinstalling ${plugins.length} plugin${plural}…`)
+    );
+    if (!changed) return false;
     for (const plugin of plugins) await this.rememberManaged(plugin.package, plugin.version);
     this.changeEmitter.fire();
+    return true;
   }
 }
 

@@ -112,7 +112,7 @@ export class SymbolBrowserPanel {
   private readonly ohlcvPathCache = new Map<string, string>();
   private readonly disposables: vscode.Disposable[] = [];
   private activeDownloadId: number | undefined;
-  private updatingCore = false;
+  private changingPackages = false;
   /** Armed security-download prefill (map write + Run offer after download). */
   private prefill: SecurityPrefill | undefined;
   /** Armed live-chart pick: Start Live resolves it, anything else cancels it. */
@@ -180,18 +180,18 @@ export class SymbolBrowserPanel {
   /** Stop provider processes for this interpreter while its packages change. */
   static async withProvidersPaused(pythonBin: string, update: () => Promise<void>): Promise<void> {
     const panels = [...this.panels.values()].filter((panel) => panel.deps.pythonBin === pythonBin);
-    if (panels.some((panel) => panel.updatingCore || panel.activeDownloadId !== undefined)) {
-      void vscode.window.showInformationMessage('PyneIDE: wait for the current PyneCore update or Symbol Browser download to finish.');
+    if (panels.some((panel) => panel.changingPackages || panel.activeDownloadId !== undefined)) {
+      void vscode.window.showInformationMessage('PyneIDE: wait for the current package change or Symbol Browser download to finish.');
       return;
     }
-    for (const panel of panels) panel.updatingCore = true;
+    for (const panel of panels) panel.changingPackages = true;
     try {
-      await Promise.all(panels.map((panel) => panel.service.pauseForCoreUpdate()));
+      await Promise.all(panels.map((panel) => panel.service.pauseForPackageChange()));
       await update();
     } finally {
       for (const panel of panels) {
-        panel.updatingCore = false;
-        panel.service.resumeAfterCoreUpdate();
+        panel.changingPackages = false;
+        panel.service.resumeAfterPackageChange();
       }
     }
   }
@@ -316,11 +316,11 @@ export class SymbolBrowserPanel {
         await this.persist(msg.provider, msg.broker, msg.timeframe);
         break;
       case 'startLive':
-        if (!this.updatingCore) await this.startLive(msg);
+        if (!this.changingPackages) await this.startLive(msg);
         break;
       case 'openLiveChart':
         await this.persist(msg.provider, msg.broker, msg.timeframe);
-        if (!this.updatingCore) {
+        if (!this.changingPackages) {
           SymbolBrowserPanel.liveChartOpener?.(
             liveProviderString(msg.provider, msg.broker, msg.symbol, msg.timeframe),
             this.deps

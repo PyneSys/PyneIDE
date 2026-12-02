@@ -36,8 +36,8 @@ function fixture({ open = true } = {}) {
       return { id, result: pending.promise };
     }
     cancel(id) { cancellations.push(id); }
-    async pauseForCoreUpdate() { providerPauses.push('pause'); }
-    resumeAfterCoreUpdate() { providerPauses.push('resume'); }
+    async pauseForPackageChange() { providerPauses.push('pause'); }
+    resumeAfterPackageChange() { providerPauses.push('resume'); }
     dispose() {}
   }
   const vscode = {

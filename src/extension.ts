@@ -45,6 +45,7 @@ import {
   updateData,
   type DataActionContext,
 } from './run/dataSelect';
+import { environmentRelease } from './run/environmentRelease';
 import { isLiveChartKey, LiveChartService, type LiveChartEnv } from './run/liveChartService';
 import { CandleServices } from './run/candleService';
 import { ProviderHubs } from './run/providerHub';
@@ -97,7 +98,9 @@ export function activate(context: vscode.ExtensionContext): void {
   context.subscriptions.push(pineLsOutput);
   pineLs.register();
 
-  const plugins = new PluginService(context, manager, auth, output);
+  // The services a package change stops are created further down
+  const plugins = new PluginService(context, manager, auth, output,
+    (pythonBin, change, run) => releaseEnvironment(pythonBin, change, run));
   context.subscriptions.push(plugins);
   // A changed plugin set changes the provider list, the tree counts and the
   // panel's own model — everything downstream refreshes from one event.
@@ -116,40 +119,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('pyneide.updatePyneCore', async (resource?: vscode.Uri) => {
       const project = manager.forResource(resource);
       const state = project.state;
-      const update = async () => {
-        // A hub that only lingers after its last run would keep the packages in use
-        if (state.kind === 'ready') {
-          await candleServices.endIdle(state.pythonBin);
-          await providerHubs.endIdle(state.pythonBin);
-        }
-        return project.setup({ updateCore: true });
-      };
+      const update = () => project.setup({ updateCore: true });
       if (state.kind !== 'ready' || state.source !== 'managed') {
         await update();
         return;
       }
-      // Running live charts keep the packages in use: the user decides whether
-      // they restart for the update
-      const pythonBin = state.pythonBin;
-      const charts = liveCharts.countOn(pythonBin) + (runService.liveRunsOn(pythonBin) ? 1 : 0);
-      if (charts) {
-        const restart = 'Restart and Update';
-        const choice = await vscode.window.showInformationMessage(
-          charts === 1
-            ? 'PyneIDE: a live chart uses this project environment. Updating PyneCore restarts it.'
-            : `PyneIDE: ${charts} live charts use this project environment. Updating PyneCore restarts them.`,
-          restart
-        );
-        if (choice !== restart) return;
-      }
-      const resumeCharts = await liveCharts.pauseForCoreUpdate(pythonBin);
-      const resumeScript = await runService.pauseLiveForCoreUpdate(pythonBin);
-      try {
-        await SymbolBrowserPanel.withProvidersPaused(pythonBin, update);
-      } finally {
-        resumeCharts();
-        resumeScript();
-      }
+      await releaseEnvironment(state.pythonBin, { verb: 'Update', gerund: 'Updating PyneCore' }, update);
     }),
     vscode.commands.registerCommand('pyneide.showEnvironmentLog', () => output.show()),
     vscode.commands.registerCommand('pyneide.openSettings', () =>
@@ -262,6 +237,7 @@ export function activate(context: vscode.ExtensionContext): void {
     candleServices
   );
   liveCharts.register();
+  const releaseEnvironment = environmentRelease({ liveCharts, runService, candleServices, providerHubs });
   SymbolBrowserPanel.setLiveChartOpener((provider, env) => void liveCharts.openProvider(provider, env));
 
   new ChartBreakpointService(context, chartManager).register();
@@ -663,8 +639,7 @@ function watchForLostPlugins(
         `${path.basename(project.projectUri!.fsPath)} (${missing.map((p) => p.package).join(', ')}). Reinstall?`,
         'Reinstall', 'Not Now'
       );
-      if (choice !== 'Reinstall') { progress.declined = true; return; }
-      await service.restoreManagedPlugins(missing);
+      if (choice !== 'Reinstall' || !(await service.restoreManagedPlugins(missing))) progress.declined = true;
     } catch (err) {
       await showNetworkError({
         headline: 'reinstalling plugins failed', error: err,

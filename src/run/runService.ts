@@ -692,11 +692,11 @@ export class RunService {
   }
 
   /**
-   * Stops the script's live chart running in `pythonBin` for a PyneCore
-   * update. The returned callback runs the script live again on its chart,
+   * Stops the script's live chart running in `pythonBin` for a package
+   * change. The returned callback runs the script live again on its chart,
    * when the chart is still open and no other run took the slot meanwhile.
    */
-  async pauseLiveForCoreUpdate(pythonBin: string): Promise<() => void> {
+  async pauseLiveForPackageChange(pythonBin: string): Promise<() => void> {
     const chartKey = this.activeChartKey;
     if (!this.liveRunsOn(pythonBin) || !chartKey) return () => undefined;
     await this.drainActiveRun();

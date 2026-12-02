@@ -415,10 +415,10 @@ test('a paused provider service ends an otherwise unused hub at once', { skip },
   const hubs = bridgeHubs(60_000);
   const service = new ProviderService({ pythonBin: fakeBridge, bridgeRoot, workdir: dir, hubs });
   const { pid } = await service.request('providers');
-  await service.pauseForCoreUpdate();
+  await service.pauseForPackageChange();
   assert.ok(!alive(pid), 'the hub is gone when the pause resolves');
   await assert.rejects(service.request('providers'), /being updated/);
-  service.resumeAfterCoreUpdate();
+  service.resumeAfterPackageChange();
   assert.notEqual((await service.request('providers')).pid, pid);
   service.dispose();
   hubs.dispose();
