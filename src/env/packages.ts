@@ -12,6 +12,8 @@ export interface PackageOperation {
   log: Logger;
   proxyUrl?: string;
   pynecoreVersion?: string;
+  /** Install: move already installed `packages` to the newest compatible release. */
+  upgrade?: boolean;
 }
 
 /** `uv pip install` the given requirement strings into the managed venv. */
@@ -29,6 +31,9 @@ async function runUvPip(op: PackageOperation, action: 'install' | 'uninstall'): 
   const env = uvEnv(op.storageDir, op.proxyUrl);
   const { uvBin } = await ensureUv(op.storageDir, op.log, env);
   const args = ['pip', action, '--python', op.pythonBin, ...op.packages];
+  if (action === 'install' && op.upgrade) {
+    for (const requirement of op.packages) args.push('--upgrade-package', requirementName(requirement));
+  }
   if (action === 'install' && op.pynecoreVersion) {
     args.push(`pynesys-pynecore[cli]==${op.pynecoreVersion}`);
     const typerRequirement = typerRequirementForCore(op.pynecoreVersion);
@@ -40,4 +45,9 @@ async function runUvPip(op: PackageOperation, action: 'install' | 'uninstall'): 
     op.log,
     { env, timeoutMs: 600000 }
   );
+}
+
+/** The distribution name of a requirement string (`pkg[extra]>=1` -> `pkg`). */
+function requirementName(requirement: string): string {
+  return requirement.split(/[\s<>=!~;[]/, 1)[0];
 }

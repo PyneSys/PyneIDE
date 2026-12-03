@@ -94,6 +94,32 @@ export async function listInstalledPlugins(
   return parsePluginListJson(result.stdout);
 }
 
+const DISTRIBUTION_VERSIONS = [
+  'import importlib.metadata as m, json, sys',
+  'found = {}',
+  'for name in sys.argv[1:]:',
+  '    try: found[name] = m.version(name)',
+  '    except m.PackageNotFoundError: pass',
+  'print(json.dumps(found))',
+].join('\n');
+
+/**
+ * Installed versions of the given distributions, keyed by the name asked for.
+ * A distribution that is present but whose plugin fails to load is still
+ * listed — the case `pyne plugin list` reports only by entry-point name.
+ */
+export async function installedDistributions(
+  pythonBin: string,
+  packages: string[],
+  log: Logger
+): Promise<Map<string, string>> {
+  if (packages.length === 0) return new Map();
+  const result = await execChecked(pythonBin, ['-I', '-c', DISTRIBUTION_VERSIONS, ...packages], log, {
+    timeoutMs: 60 * 1000,
+  });
+  return new Map(Object.entries(JSON.parse(result.stdout) as Record<string, string>));
+}
+
 /**
  * A workdir for CLI calls that have nothing to do with the user's project (the
  * plugin listing). Kept in globalStorage and pre-created, so pynecore scaffolds

@@ -17,6 +17,7 @@ import { isCancelledError } from './cancel';
 import {
   installPackages as uvInstallPackages,
   uninstallPackages as uvUninstallPackages,
+  type PackageOperation,
 } from './packages';
 import { interpreterInUse } from './usage';
 import { managedVenvDir, venvPythonPath } from './uv';
@@ -460,11 +461,12 @@ export class EnvManager {
   /**
    * Install extra packages (plugins) into the managed venv, with progress UI.
    * Refuses user-provided environments — PyneIDE never writes into those.
+   * `upgrade` moves already installed ones to their newest compatible release.
    */
-  async installPackages(packages: string[], title: string): Promise<void> {
+  async installPackages(packages: string[], title: string, options: { upgrade?: boolean } = {}): Promise<void> {
     const project = this.forResource();
-    if (project !== this) return project.installPackages(packages, title);
-    await this.runPackageOperation(packages, title, uvInstallPackages);
+    if (project !== this) return project.installPackages(packages, title, options);
+    await this.runPackageOperation(packages, title, (op) => uvInstallPackages({ ...op, upgrade: options.upgrade }));
   }
 
   /** Remove packages from the managed venv. Same rules as installPackages. */
@@ -477,14 +479,7 @@ export class EnvManager {
   private async runPackageOperation(
     packages: string[],
     title: string,
-    operation: (op: {
-      storageDir: string;
-      pythonBin: string;
-      packages: string[];
-      log: (message: string) => void;
-      proxyUrl?: string;
-      pynecoreVersion?: string;
-    }) => Promise<void>
+    operation: (op: PackageOperation) => Promise<void>
   ): Promise<void> {
     if (this.busy) throw new Error('The project environment is in use. Stop its running tasks first.');
     const state = await this.check();

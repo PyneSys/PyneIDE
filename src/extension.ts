@@ -32,7 +32,7 @@ import { pypiTarget } from './net/errors';
 import { showNetworkError } from './net/notify';
 import { PineLsService } from './pinels/service';
 import { PluginsPanel } from './plugins/panel';
-import { PluginService } from './plugins/service';
+import { PluginService, type ManagedPlugin } from './plugins/service';
 import { ProfileView } from './profile/profileView';
 import { registerReportCommand } from './report/command';
 import { logHub } from './report/logTee';
@@ -611,10 +611,12 @@ function openSymbolMapCommand(
 
 /**
  * A venv rebuild (Repair, or a pin bump raising the env schema) wipes the
- * plugins PyneIDE installed. Nothing else notices — the environment verifies as
+ * plugins PyneIDE installed, and a PyneCore update can leave an older plugin
+ * release unable to load. Nothing else notices — the environment verifies as
  * healthy — so compare what we installed against what is loadable whenever the
- * environment turns ready, and offer to put them back. Declining is remembered
- * for the session only, so the next window asks again.
+ * environment turns ready, and offer the newest compatible releases. Declining,
+ * or a repair that did not help, is remembered for the session only, so the
+ * next window asks again.
  */
 function watchForLostPlugins(
   context: vscode.ExtensionContext,
@@ -622,6 +624,8 @@ function watchForLostPlugins(
   plugins: PluginService
 ): void {
   const status = new Map<string, { running: boolean; declined: boolean }>();
+  const names = (list: ManagedPlugin[], withVersion = false): string =>
+    list.map((p) => (withVersion && p.version ? `${p.package} ${p.version}` : p.package)).join(', ');
   const check = async (project: EnvManager, state: EnvState): Promise<void> => {
     const key = project.projectUri?.toString();
     if (!key || state.kind !== 'ready') return;
@@ -630,20 +634,43 @@ function watchForLostPlugins(
     if (progress.running || progress.declined) return;
     progress.running = true;
     const service = plugins.forResource(project.projectUri);
+    const projectName = path.basename(project.projectUri!.fsPath);
     let retryRequested = false;
     try {
-      const missing = await service.missingManagedPlugins();
-      if (!missing.length) return;
-      const choice = await vscode.window.showInformationMessage(
-        `PyneIDE: ${missing.length} previously installed plugin(s) are missing from ` +
-        `${path.basename(project.projectUri!.fsPath)} (${missing.map((p) => p.package).join(', ')}). Reinstall?`,
-        'Reinstall', 'Not Now'
+      const { missing, broken } = await service.unloadableManagedPlugins();
+      if (!missing.length && !broken.length) return;
+      const update = broken.length > 0;
+      const action = update ? 'Update' : 'Reinstall';
+      const message = update
+        ? `PyneIDE: ${broken.length} plugin(s) in ${projectName} fail to load with PyneCore ` +
+          `${state.verify.pynecoreVersion} (${names(broken, true)})` +
+          (missing.length ? ` and ${missing.length} are missing (${names(missing)})` : '') +
+          '. Update to the latest compatible versions?'
+        : `PyneIDE: ${missing.length} previously installed plugin(s) are missing from ` +
+          `${projectName} (${names(missing)}). Reinstall?`;
+      const choice = await vscode.window.showInformationMessage(message, action, 'Not Now');
+      const repaired = choice === action && await service.repairManagedPlugins(
+        [...broken, ...missing],
+        { verb: action, gerund: update ? 'Updating' : 'Reinstalling' }
       );
-      if (choice !== 'Reinstall' || !(await service.restoreManagedPlugins(missing))) progress.declined = true;
+      if (!repaired) { progress.declined = true; return; }
+      const after = await service.unloadableManagedPlugins();
+      const still = [...after.broken, ...after.missing];
+      if (still.length) {
+        // The newest compatible release does not load either: asking again
+        // would only repeat the same install
+        progress.declined = true;
+        const log = 'Show Log';
+        const pick = await vscode.window.showWarningMessage(
+          `PyneIDE: ${names(still)} still cannot be loaded in ${projectName}. The environment log has the error.`,
+          log
+        );
+        if (pick === log) await vscode.commands.executeCommand('pyneide.showEnvironmentLog');
+      }
     } catch (err) {
       await showNetworkError({
-        headline: 'reinstalling plugins failed', error: err,
-        target: pypiTarget('Reinstalling plugins'),
+        headline: 'repairing plugins failed', error: err,
+        target: pypiTarget('Repairing plugins'),
         retry: () => { retryRequested = true; },
       });
     } finally { progress.running = false; }

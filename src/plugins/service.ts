@@ -33,6 +33,7 @@ import {
 } from './catalog';
 import {
   cliWorkdir,
+  installedDistributions,
   isBuiltinPlugin,
   listInstalledPlugins,
   type InstalledPlugin,
@@ -53,6 +54,17 @@ interface IndexCache {
 export interface ManagedPlugin {
   package: string;
   version: string;
+}
+
+/** PyneIDE-installed plugins PyneCore cannot load. */
+export interface UnloadablePlugins {
+  /** Gone from the environment — the fingerprint of a venv rebuild. */
+  missing: ManagedPlugin[];
+  /**
+   * Installed (`version` is the installed one) but failing to load — typically
+   * a release older than the environment's PyneCore.
+   */
+  broken: ManagedPlugin[];
 }
 
 export interface PluginRow {
@@ -484,37 +496,60 @@ export class PluginService {
   }
 
   /**
-   * Packages PyneIDE installed that are no longer loadable — the fingerprint of
-   * a venv rebuild. Empty when the installed set is unknown,
-   * so a broken environment never looks like "everything vanished".
+   * Packages PyneIDE installed that PyneCore cannot load. Empty when the
+   * installed set is unknown, so a broken environment never looks like
+   * "everything vanished".
    */
-  async missingManagedPlugins(): Promise<ManagedPlugin[]> {
+  async unloadableManagedPlugins(): Promise<UnloadablePlugins> {
     const project = this.forResource();
-    if (project !== this) return project.missingManagedPlugins();
+    if (project !== this) return project.unloadableManagedPlugins();
+    const none: UnloadablePlugins = { missing: [], broken: [] };
     const managed = this.managedPlugins();
-    if (managed.length === 0) return [];
+    if (managed.length === 0) return none;
     const installed = await this.loadInstalled();
-    if (!installed.known) return [];
-    const present = new Set(installed.plugins.map((p) => normalizePackageName(p.package)));
-    return managed.filter((p) => !present.has(normalizePackageName(p.package)));
+    const state = this.manager.state;
+    if (!installed.known || state.kind !== 'ready') return none;
+    const loaded = new Set(installed.plugins.map((p) => normalizePackageName(p.package)));
+    const unloaded = managed.filter((p) => !loaded.has(normalizePackageName(p.package)));
+    if (unloaded.length === 0) return none;
+    let versions: Map<string, string>;
+    try {
+      versions = await installedDistributions(state.pythonBin, unloaded.map((p) => p.package), this.log);
+    } catch (err) {
+      this.log(`PyneIDE: could not read installed plugin versions: ${err instanceof Error ? err.message : String(err)}`);
+      return none;
+    }
+    const result: UnloadablePlugins = { missing: [], broken: [] };
+    for (const plugin of unloaded) {
+      const version = versions.get(plugin.package);
+      if (version === undefined) result.missing.push(plugin);
+      else result.broken.push({ package: plugin.package, version });
+    }
+    return result;
   }
 
   /**
-   * Reinstall what a venv rebuild removed, in one uv call. Returns false when
-   * the user declined the restart of the environment's live charts.
+   * Install the newest releases of `plugins` that the environment's PyneCore
+   * accepts, in one uv call: a recorded version may predate the Core the
+   * environment runs now. Returns false when the user declined the restart of
+   * the environment's live charts.
    */
-  async restoreManagedPlugins(plugins: ManagedPlugin[]): Promise<boolean> {
+  async repairManagedPlugins(plugins: ManagedPlugin[], change: EnvironmentChange): Promise<boolean> {
     const project = this.forResource();
-    if (project !== this) return project.restoreManagedPlugins(plugins);
+    if (project !== this) return project.repairManagedPlugins(plugins, change);
     if (plugins.length === 0) return true;
     const pythonBin = await this.requireInstallableEnvironment();
-    const requirements = plugins.map((p) => (p.version ? `${p.package}==${p.version}` : p.package));
-    const plural = plugins.length > 1 ? 's' : '';
-    const changed = await this.changePackages(pythonBin, { verb: 'Reinstall', gerund: `Reinstalling plugin${plural}` }, () =>
-      this.manager.installPackages(requirements, `PyneIDE: Reinstalling ${plugins.length} plugin${plural}…`)
+    const packages = plugins.map((p) => p.package);
+    const changed = await this.changePackages(pythonBin, change, () =>
+      this.manager.installPackages(
+        packages,
+        `PyneIDE: ${change.gerund} ${plugins.length} plugin${plugins.length > 1 ? 's' : ''}…`,
+        { upgrade: true }
+      )
     );
     if (!changed) return false;
-    for (const plugin of plugins) await this.rememberManaged(plugin.package, plugin.version);
+    const versions = await installedDistributions(pythonBin, packages, this.log).catch(() => new Map<string, string>());
+    for (const plugin of plugins) await this.rememberManaged(plugin.package, versions.get(plugin.package) ?? '');
     this.changeEmitter.fire();
     return true;
   }
