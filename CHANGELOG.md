@@ -7,14 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
 ### Added
 
 - Extended history for Biquote: downloads from the Symbol Browser start with the longer history
-  PyneSys keeps for Biquote symbols, up to 5,000 bars, or 25,000 bars with a PyneSys API key.
-  The download bar shows how far back it reaches for the selected symbol and timeframe.
+  PyneSys caches and serves for Biquote symbols, up to 5,000 bars, or 25,000 bars with a PyneSys
+  API key. The Symbol Browser shows how far back it reaches for the selected symbol and
+  timeframe, and its From selector offers "Extended history" as the default for a new file.
   Live runs and live charts on Biquote load their history the same way.
+- The live Symbol Browser can also start from the last 15,000, 20,000 or 25,000 bars.
 - New managed environments include the Biquote plugin (PyneCore 6.16.1 or newer). Existing
-  environments get it with their next PyneCore update.
+  environments get it with their next PyneCore update. The Plugin Manager marks it as included:
+  it can be updated but not removed.
+
+### Changed
+
+- Installing, updating or removing a plugin no longer refuses while live charts or a live script
+  of the project run: PyneIDE offers to restart them, stops them for the change and starts them
+  again on the changed packages.
+- Plugins that no longer load after a PyneCore update are offered an update to their newest
+  compatible release, instead of a reinstall of the same version. If that does not help either,
+  PyneIDE says so once and points to the environment log.
+
+### Fixed
+
+- Installing a plugin right after the environment was checked no longer fails with "environment
+  in use" while nothing visible is running: short inspection processes are waited out.
+- The Performance view's equity curve runs by bar, like the price chart, so weekends and session
+  breaks no longer draw as long flat lines. Its value axis uses round steps.
+- On a live chart, the Trades tab count follows trades that arrive after the live transition,
+  whichever tab is open.
+- The Symbol Browser selects the last chosen symbol again when its list arrives and keeps it in
+  view.
 
 ## [1.0.0] - 2026-11-28
 
