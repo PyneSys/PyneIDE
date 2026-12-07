@@ -553,7 +553,11 @@ function renderList(): void {
 }
 
 viewport.addEventListener('scroll', scheduleRender);
-window.addEventListener('resize', scheduleRender);
+// Async footer content can shrink the list without resizing the window.
+new ResizeObserver(() => {
+  if (selected >= 0) ensureVisible(selected);
+  scheduleRender();
+}).observe(viewport);
 
 windowEl.addEventListener('click', (ev) => {
   const target = (ev.target as HTMLElement).closest('.sym-row') as HTMLElement | null;
