@@ -11,13 +11,14 @@ import { sha256 } from '../../src/compile/sourcemap';
 import { demangleName, demangleVariables } from '../../src/debug/demangle';
 import { PineSourceMapper } from '../../src/debug/sourceMapper';
 import {
+  biquoteSupported,
   bootstrapManagedEnv,
   currentMarker,
   markerUpToDate,
   readMarker,
 } from '../../src/env/bootstrap';
 import { CancelSource, CancelledError, isCancelledError } from '../../src/env/cancel';
-import { DEBUGPY_VERSION, PYNECORE_VERSION } from '../../src/env/constants';
+import { BIQUOTE_PACKAGE, DEBUGPY_VERSION, PYNECORE_VERSION } from '../../src/env/constants';
 import { execChecked } from '../../src/env/exec';
 import { installPackages } from '../../src/env/packages';
 import {
@@ -794,6 +795,16 @@ async function main(): Promise<void> {
   if (pythonBin !== venvPythonPath(managedVenvDir(environmentDir))) {
     throw new Error('Unexpected python path for managed venv');
   }
+
+  // The Biquote plugin comes with every environment whose Core supports it.
+  const biquote = await execChecked(pythonBin, ['-I', '-c',
+    `import importlib.metadata as m\ntry: print(m.version(${JSON.stringify(BIQUOTE_PACKAGE)}))\nexcept m.PackageNotFoundError: print('')`],
+  log, { timeoutMs: 60000 });
+  const biquoteVersion = biquote.stdout.trim();
+  if (biquoteSupported(selectedCore || undefined) !== Boolean(biquoteVersion)) {
+    throw new Error(`Biquote plugin ${biquoteVersion || 'missing'} with Core selection '${selectedCore}'`);
+  }
+  log(`Biquote plugin: ${biquoteVersion || 'skipped for this Core'}`);
 
   await managedUpgradeSmoke(pythonBin, storageDir);
   await pluginCoreConstraintSmoke(pythonBin, storageDir);

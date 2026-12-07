@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-import type { Logger } from '../env/constants';
+import { BIQUOTE_PACKAGE, type Logger } from '../env/constants';
 import { execChecked } from '../env/exec';
 import { normalizePackageName } from './catalog';
 
@@ -141,4 +141,9 @@ export function cliWorkdirPath(storageDir: string): string {
 /** Built-ins ship inside PyneCore itself, so they cannot be uninstalled. */
 export function isBuiltinPlugin(plugin: InstalledPlugin): boolean {
   return normalizePackageName(plugin.package) === PYNECORE_PACKAGE;
+}
+
+/** PyneIDE installs this package with the environment, so it cannot be uninstalled. */
+export function isEnvironmentPackage(packageName: string): boolean {
+  return normalizePackageName(packageName) === BIQUOTE_PACKAGE;
 }

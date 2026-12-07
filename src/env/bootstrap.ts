@@ -3,6 +3,8 @@ import * as path from 'node:path';
 
 import { throwIfCancelled, type CancelToken } from './cancel';
 import {
+  BIQUOTE_MIN_PYNECORE,
+  BIQUOTE_PACKAGE,
   DEBUGPY_VERSION,
   ENV_SCHEMA_VERSION,
   PYNECORE_MIN_VERSION,
@@ -197,6 +199,14 @@ export function compareVersions(a: string, b: string): number {
 }
 
 /** Older Core releases import a private module removed in Typer 0.29. */
+/**
+ * Whether the environment gets the Biquote plugin: always when it follows the
+ * newest Core, otherwise only from the first Core release the plugin supports.
+ */
+export function biquoteSupported(selection: string | undefined): boolean {
+  return !selection || compareVersions(selection, BIQUOTE_MIN_PYNECORE) >= 0;
+}
+
 export function typerRequirementForCore(version: string): string | undefined {
   return compareVersions(version, PYNECORE_TYPER_FIX_VERSION) < 0 ? 'typer<0.29' : undefined;
 }
@@ -328,17 +338,20 @@ async function runBootstrap(
 
   const coreRequirement = selection ? `==${selection}` : `>=${PYNECORE_TYPER_FIX_VERSION}`;
   const typerRequirement = selection ? typerRequirementForCore(selection) : undefined;
+  const biquote = biquoteSupported(selection);
   const packages = [
     `pynesys-pynecore[all]${coreRequirement}`,
     `debugpy==${DEBUGPY_VERSION}`,
     ...(typerRequirement ? [typerRequirement] : []),
+    ...(biquote ? [BIQUOTE_PACKAGE] : []),
   ];
+  const upgrades = selection ? [] : ['pynesys-pynecore', ...(biquote ? [BIQUOTE_PACKAGE] : [])];
 
   log(`Installing: ${packages.join(', ')}`);
   tracker.begin('packages', 'Resolving packages…');
   const installProgress = new UvInstallProgress();
   await execChecked(uvBin, ['pip', 'install', '--python', pythonBin,
-    ...(!selection ? ['--upgrade-package', 'pynesys-pynecore'] : []), ...packages], log, {
+    ...upgrades.flatMap((name) => ['--upgrade-package', name]), ...packages], log, {
     env,
     timeoutMs: 600000,
     cancel,

@@ -69,6 +69,7 @@ function matches(row: PluginRow): boolean {
 function badges(row: PluginRow): string {
   const items: string[] = [];
   if (row.builtin) items.push('<span class="badge">built-in</span>');
+  else if (row.environment) items.push('<span class="badge">included</span>');
   else if (row.tier) {
     const tier = escapeHtml(row.tier);
     items.push(`<span class="badge ${tier}">${tier}</span>`);
@@ -171,7 +172,7 @@ function actionsHtml(row: PluginRow): string {
       `<button id="install" type="button"${disabled}>${running ? 'Updating…' : `Update to ${escapeHtml(row.latestVersion ?? '')}`}</button>`
     );
   }
-  if (row.installed && model?.env.managed) {
+  if (row.installed && model?.env.managed && !row.environment) {
     buttons.push(
       `<button id="uninstall" class="secondary" type="button"${disabled}>${running ? 'Working…' : 'Uninstall'}</button>`
     );
@@ -183,6 +184,9 @@ function actionsHtml(row: PluginRow): string {
         '(<span class="mono">pyneide.venvPath</span> / <span class="mono">pyneide.pythonPath</span>) — ' +
         'run the copied command inside it yourself.</div>'
     );
+  }
+  if (row.environment && model?.env.managed) {
+    notes.push('<div class="note">Installed with the PyneIDE environment, so it cannot be removed.</div>');
   }
   if (row.blockedReason) notes.push(`<div class="note blocked">${escapeHtml(row.blockedReason)}</div>`);
   const error = actionErrors.get(row.id);

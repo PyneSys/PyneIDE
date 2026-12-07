@@ -35,6 +35,7 @@ import {
   cliWorkdir,
   installedDistributions,
   isBuiltinPlugin,
+  isEnvironmentPackage,
   listInstalledPlugins,
   type InstalledPlugin,
 } from './installed';
@@ -87,6 +88,8 @@ export interface PluginRow {
   installed: boolean;
   /** Ships inside PyneCore (ccxt, replay): always present, never removable. */
   builtin: boolean;
+  /** Installed by PyneIDE with the environment (biquote): updatable, never removable. */
+  environment: boolean;
   updateAvailable: boolean;
   minPynecore?: string;
   requiresPynecore?: string;
@@ -249,6 +252,7 @@ export class PluginService {
       latestVersion: item.version,
       installed: false,
       builtin: false,
+      environment: isEnvironmentPackage(item.package),
       updateAvailable: false,
       minPynecore: item.min_pynecore,
       requiresPynecore: item.requires_pynecore,
@@ -273,6 +277,7 @@ export class PluginService {
       installedVersion: plugin.version,
       installed: true,
       builtin: isBuiltinPlugin(plugin),
+      environment: isEnvironmentPackage(plugin.package || plugin.name),
       updateAvailable: false,
       inCatalogue: false,
       conflict: plugin.conflict,
@@ -410,6 +415,7 @@ export class PluginService {
   }
 
   async uninstall(row: PluginRow): Promise<void> {
+    if (row.environment) throw new Error(`${row.package} is part of the PyneIDE environment and cannot be removed.`);
     const project = this.forResource();
     if (project !== this) return project.uninstall(row);
     const pythonBin = await this.requireInstallableEnvironment();

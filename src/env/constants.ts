@@ -13,6 +13,14 @@ export const PYNECORE_TYPER_FIX_VERSION = '6.13.3';
  */
 export const PYNECORE_MIN_VERSION = '6.12.1';
 
+/**
+ * Installed with every managed environment: the Biquote feed is the one
+ * PyneIDE's extended history prefills (`src/data/extendedHistory.ts`).
+ */
+export const BIQUOTE_PACKAGE = 'pynesys-pynecore-biquote';
+/** Oldest Core the Biquote plugin supports; an older Core selection skips it. */
+export const BIQUOTE_MIN_PYNECORE = '6.16.1';
+
 /** Bump when the managed environment LAYOUT changes (forces a venv rebuild). */
 export const ENV_SCHEMA_VERSION = 2;
 
