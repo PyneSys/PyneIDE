@@ -62,6 +62,9 @@ const LIVE_FROM_OPTIONS: [string, string][] = [
   ['-2000', 'last 2,000 bars'],
   ['-5000', 'last 5,000 bars'],
   ['-10000', 'last 10,000 bars'],
+  ['-15000', 'last 15,000 bars'],
+  ['-20000', 'last 20,000 bars'],
+  ['-25000', 'last 25,000 bars'],
 ];
 
 interface VsCodeApi {
@@ -290,13 +293,14 @@ function onExtendedHistory(info: ExtendedHistoryInfo | null, hasKey: boolean): v
 }
 
 /**
- * The line under the download bar for the provider the extended history covers:
- * how deep the history reaches, what an API key adds, and the data attribution.
- * Built from text nodes: nothing from the host is parsed as HTML.
+ * The line under the download / live bar for the provider the extended history
+ * covers: how deep the history reaches, that PyneSys caches and serves it, what
+ * an API key adds, and the data attribution. Built from text nodes: nothing from
+ * the host is parsed as HTML.
  */
 function renderHistoryRow(): void {
   historyRow.textContent = '';
-  if (liveMode || providerSel.value !== EXTENDED_PROVIDER) {
+  if (providerSel.value !== EXTENDED_PROVIDER) {
     historyRow.hidden = true;
     return;
   }
@@ -305,27 +309,26 @@ function renderHistoryRow(): void {
   };
   if (extended) {
     const { info, hasKey } = extended;
+    const bars = hasKey ? info.keyBars : info.freeBars;
+    const from = hasKey ? info.keyFrom : info.freeFrom;
+    text(`PyneIDE extended history: ${count(bars)} bars, from ${isoDate(from)}, cached and served by PyneSys. `);
     if (hasKey) {
-      text(`Extended history by PyneIDE: ${count(info.keyBars)} bars, from ${isoDate(info.keyFrom)}. ` +
-        'Thank you for supporting PyneSys. ');
-    } else {
-      text(`Extended history by PyneIDE: ${count(info.freeBars)} bars, from ${isoDate(info.freeFrom)}. `);
-      if (info.keyBars > info.freeBars) {
-        text('Collecting this history is ongoing work: a PyneSys subscription unlocks ' +
-          `${count(info.keyBars)} bars, from ${isoDate(info.keyFrom)}. `);
-        const link = document.createElement('a');
-        link.href = '#';
-        link.textContent = 'Add API key';
-        link.addEventListener('click', (ev) => {
-          ev.preventDefault();
-          vscode.postMessage({ type: 'signIn' });
-        });
-        historyRow.appendChild(link);
-        text('. ');
-      }
+      text('Thank you for supporting PyneSys. ');
+    } else if (info.keyBars > info.freeBars) {
+      text('Collecting this history is ongoing work: a PyneSys subscription unlocks ' +
+        `${count(info.keyBars)} bars, from ${isoDate(info.keyFrom)}. `);
+      const link = document.createElement('a');
+      link.href = '#';
+      link.textContent = 'Add API key';
+      link.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        vscode.postMessage({ type: 'signIn' });
+      });
+      historyRow.appendChild(link);
+      text('. ');
     }
   }
-  text('Market data by biquote.');
+  text('Market data by Biquote.');
   historyRow.hidden = false;
 }
 
