@@ -50,6 +50,7 @@ import type {
 const LAST_PROVIDER_KEY = 'pyneide.symbolBrowser.provider';
 const LAST_BROKER_KEY = 'pyneide.symbolBrowser.broker';
 const LAST_TIMEFRAME_KEY = 'pyneide.symbolBrowser.timeframe';
+const LAST_SELECTION_KEY = 'pyneide.symbolBrowser.selection';
 
 /** Host-side syminfo LRU: avoids re-hitting the service (and provider REST) as
  * the cursor moves back over rows already seen. Keyed provider|broker|symbol|tf. */
@@ -294,7 +295,7 @@ export class SymbolBrowserPanel {
     const pick = this.livePick;
     if (!pick) return;
     this.livePick = undefined;
-    await this.persist(msg.provider, msg.broker, msg.timeframe);
+    await this.persist(msg.provider, msg.broker, msg.timeframe, msg.symbol);
     pick.resolve({
       provider: liveProviderString(msg.provider, msg.broker, msg.symbol, msg.timeframe),
       from: msg.from,
@@ -348,13 +349,13 @@ export class SymbolBrowserPanel {
         if (this.activeDownloadId !== undefined) this.service.cancel(this.activeDownloadId);
         break;
       case 'persist':
-        await this.persist(msg.provider, msg.broker, msg.timeframe);
+        await this.persist(msg.provider, msg.broker, msg.timeframe, msg.symbol);
         break;
       case 'startLive':
         if (!this.changingPackages) await this.startLive(msg);
         break;
       case 'openLiveChart':
-        await this.persist(msg.provider, msg.broker, msg.timeframe);
+        await this.persist(msg.provider, msg.broker, msg.timeframe, msg.symbol);
         if (!this.changingPackages) {
           SymbolBrowserPanel.liveChartOpener?.(
             liveProviderString(msg.provider, msg.broker, msg.symbol, msg.timeframe),
@@ -370,6 +371,7 @@ export class SymbolBrowserPanel {
       provider: this.context.globalState.get<string>(LAST_PROVIDER_KEY),
       broker: this.context.globalState.get<string>(LAST_BROKER_KEY),
       timeframe: this.context.globalState.get<string>(LAST_TIMEFRAME_KEY),
+      selection: this.context.globalState.get<BrowserDefaults['selection']>(LAST_SELECTION_KEY),
     };
     try {
       const providers = await this.service.request<ProviderInfo[]>('providers');
@@ -636,7 +638,10 @@ export class SymbolBrowserPanel {
     }
   }
 
-  private async persist(provider?: string, broker?: string, timeframe?: string): Promise<void> {
+  private async persist(provider?: string, broker?: string, timeframe?: string, symbol?: string): Promise<void> {
+    if (provider && symbol) {
+      await this.context.globalState.update(LAST_SELECTION_KEY, { provider, broker, symbol });
+    }
     if (provider !== undefined) await this.context.globalState.update(LAST_PROVIDER_KEY, provider);
     await this.context.globalState.update(LAST_BROKER_KEY, broker);
     if (timeframe !== undefined) await this.context.globalState.update(LAST_TIMEFRAME_KEY, timeframe);

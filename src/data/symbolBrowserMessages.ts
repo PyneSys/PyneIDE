@@ -12,6 +12,7 @@ export interface BrowserDefaults {
   provider?: string;
   broker?: string;
   timeframe?: string;
+  selection?: { provider: string; broker?: string; symbol: string };
 }
 
 /** The Symbol Browser picks the symbol of a live chart: Start Live replaces Download. */
@@ -97,4 +98,4 @@ export type BrowserOutMessage =
   // Open a live chart of the symbol without a script, in a tab of its own.
   | { type: 'openLiveChart'; provider: string; broker?: string; symbol: string; timeframe: string }
   // Persist the current selection so the next open restores it.
-  | { type: 'persist'; provider?: string; broker?: string; timeframe?: string };
+  | { type: 'persist'; provider?: string; broker?: string; timeframe?: string; symbol?: string };

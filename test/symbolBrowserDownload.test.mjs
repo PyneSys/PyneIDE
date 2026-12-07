@@ -91,6 +91,19 @@ function fixture({ open = true } = {}) {
 }
 
 const liveRequest = { scriptName: 'trend.py', strategy: true, from: '-500', historyTrades: true };
+
+test('remembered symbol survives loading without a selection and tracks its provider and broker', async () => {
+  const f = fixture();
+  await f.send({ type: 'persist', provider: 'ccxt', broker: 'BYBIT', symbol: 'BTC/USDT', timeframe: '60' });
+  await f.send({ type: 'persist', provider: 'ccxt', broker: 'BYBIT', timeframe: '240' });
+  const remembered = f.state.get('pyneide.symbolBrowser.selection');
+  assert.equal(remembered.provider, 'ccxt');
+  assert.equal(remembered.broker, 'BYBIT');
+  assert.equal(remembered.symbol, 'BTC/USDT');
+  await f.send({ type: 'persist', provider: 'biquote', symbol: 'EURUSD', timeframe: '60' });
+  assert.equal(f.state.get('pyneide.symbolBrowser.selection').broker, undefined);
+  assert.equal(f.state.get('pyneide.symbolBrowser.selection').symbol, 'EURUSD');
+});
 const startLive = {
   type: 'startLive', provider: 'ccxt', broker: 'BYBIT', symbol: 'BTC/USDT:USDT', timeframe: '1',
   from: '-1000', historyTrades: false,

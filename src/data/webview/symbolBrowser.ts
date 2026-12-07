@@ -117,6 +117,7 @@ let allSymbols: string[] = [];
 /** Indices into `allSymbols` that pass the current filter, in list order. */
 let positions: number[] = [];
 let selected = -1; // index into `positions`
+let lastSelection: BrowserDefaults['selection'];
 let syminfoReqId = 0;
 let lastSyminfoReqId = 0;
 let syminfoTimer: ReturnType<typeof setTimeout> | undefined;
@@ -204,6 +205,7 @@ function onPrefill(symbol: string, timeframe?: string): void {
 }
 
 function onInit(list: ProviderInfo[], defaults: BrowserDefaults): void {
+  lastSelection = defaults.selection;
   providers = list;
   if (list.length === 0) {
     listStatus.textContent = 'Provider service unavailable.';
@@ -479,15 +481,18 @@ function onSymbols(symbols: string[], error?: string): void {
     listStatus.textContent = `Symbols failed: ${error}`;
     return;
   }
+  const previous = selectedSymbol();
+  const remembered = lastSelection && isCurrentList(lastSelection.provider, lastSelection.broker)
+    ? lastSelection.symbol : undefined;
   allSymbols = symbols;
-  applyFilter();
+  applyFilter(previous ?? remembered);
 }
 
 // --- filtering + virtualization ---------------------------------------------
 
-function applyFilter(): void {
+function applyFilter(preferredSymbol?: string): void {
   const q = filterInput.value.trim().toLowerCase();
-  const prevSymbol = selected >= 0 && selected < positions.length ? allSymbols[positions[selected]] : undefined;
+  const prevSymbol = preferredSymbol ?? selectedSymbol();
   if (!q) {
     positions = allSymbols.map((_, i) => i);
   } else {
@@ -506,10 +511,10 @@ function applyFilter(): void {
 
   spacer.style.height = `${positions.length * ROW_H}px`;
   listStatus.textContent = `${positions.length.toLocaleString('en-US')} / ${allSymbols.length.toLocaleString('en-US')} symbols`;
+  if (selected >= 0) ensureVisible(selected);
   renderList();
   updateDownloadEnabled();
   if (selected >= 0) {
-    ensureVisible(selected);
     onSymbolChanged();
   } else {
     showInfoEmpty(allSymbols.length ? 'No match.' : 'No symbols.');
@@ -609,13 +614,22 @@ window.addEventListener('keydown', (ev) => {
   }
 });
 
-filterInput.addEventListener('input', applyFilter);
+filterInput.addEventListener('input', () => applyFilter());
 
 // --- syminfo ----------------------------------------------------------------
 
 /** The cursor moved onto another symbol: refresh its info and re-pick the
  * download defaults for it (TUI: what entering the wizard does). */
 function onSymbolChanged(): void {
+  const symbol = selectedSymbol();
+  if (symbol) {
+    lastSelection = {
+      provider: providerSel.value,
+      broker: brokerSel.hidden ? undefined : brokerSel.value || undefined,
+      symbol,
+    };
+    persist();
+  }
   scheduleSyminfo();
   scheduleTargetProbe(true);
 }
@@ -1071,6 +1085,7 @@ function persist(): void {
     provider: providerSel.value || undefined,
     broker: currentMultiBroker ? brokerSel.value || undefined : undefined,
     timeframe: currentTimeframe() || undefined,
+    symbol: selectedSymbol(),
   });
 }
 
