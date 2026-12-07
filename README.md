@@ -418,8 +418,13 @@ only tells you *when* PyneIDE triggers any of it.
 feed of a live chart go straight from your machine to the data provider you
 picked — an exchange or broker, through its own API, with the credentials you
 configured. These requests
-do **not** pass through PyneSys, and what the provider logs is governed by that
-provider's own terms. Your API keys stay in the local workdir configuration.
+do **not** pass through PyneSys (except the extended history below), and what the
+provider logs is governed by that provider's own terms. Your API keys stay in the
+local workdir configuration.
+
+**Extended history — PyneSys.** For Biquote symbols, downloads and live charts also
+fetch older bars from the PyneSys history server (`ohlcv.pynesys.io`). These
+requests carry only the symbol and timeframe, no account details or API key.
 
 **Report a Problem.** Fully opt-in: nothing leaves your machine until you click
 it, it asks separately whether your script may be attached, and it never reads
