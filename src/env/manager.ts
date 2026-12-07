@@ -19,8 +19,12 @@ import {
   uninstallPackages as uvUninstallPackages,
   type PackageOperation,
 } from './packages';
-import { interpreterInUse } from './usage';
+import { interpreterInUse, interpreterQueriesDone } from './usage';
 import { managedVenvDir, venvPythonPath } from './uv';
+
+/** How long a package change waits for inspection processes (plugin listing, verification) to end. */
+const QUERY_WAIT_MS = 60 * 1000;
+const IN_USE_ERROR = 'The project environment is in use. Stop its running tasks first.';
 
 export type EnvState =
   | { kind: 'unknown' }
@@ -340,7 +344,7 @@ export class EnvManager {
       }
       return;
     }
-    if (this.busy) {
+    if (!(await this.freeForChange())) {
       if (!options.silent) void vscode.window.showInformationMessage(
         'PyneIDE: this project environment is in use. Stop its running tasks or close its Symbol Browser before changing it.'
       );
@@ -452,6 +456,16 @@ export class EnvManager {
     if (followUp) await this.setup({ ...options, recreate: followUp === 'repair' });
   }
 
+  /**
+   * Whether the environment can change now: no lasting process uses it, and its
+   * inspection processes end within the wait.
+   */
+  private async freeForChange(): Promise<boolean> {
+    if (this.busy) return false;
+    const quiet = await interpreterQueriesDone(this.resolveTarget().pythonBin, QUERY_WAIT_MS);
+    return quiet && !this.busy;
+  }
+
   /** True when PyneIDE owns the environment, i.e. may install into it. */
   get managesEnvironment(): boolean {
     const project = this.forResource();
@@ -481,7 +495,7 @@ export class EnvManager {
     title: string,
     operation: (op: PackageOperation) => Promise<void>
   ): Promise<void> {
-    if (this.busy) throw new Error('The project environment is in use. Stop its running tasks first.');
+    if (this.busy) throw new Error(IN_USE_ERROR);
     const state = await this.check();
     if (state.kind !== 'ready') throw new Error('The project environment is not ready.');
     const target = this.resolveTarget();
@@ -498,6 +512,11 @@ export class EnvManager {
       await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Notification, title, cancellable: false },
         async () => {
+          // The check above starts inspections of its own (state listeners list
+          // the plugins): they end on their own, so wait instead of refusing
+          if (!(await interpreterQueriesDone(target.pythonBin, QUERY_WAIT_MS)) || interpreterInUse(target.pythonBin)) {
+            throw new Error(IN_USE_ERROR);
+          }
           await operation({
             storageDir: this.storageDir,
             pynecoreVersion: state.verify.pynecoreVersion,

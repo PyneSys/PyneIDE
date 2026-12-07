@@ -362,7 +362,7 @@ export class InputsViewManager {
         child.stdin.end(JSON.stringify(stdinJson));
       }
 
-      trackInterpreter(child, pythonBin);
+      trackInterpreter(child, pythonBin, 'query');
       let settled = false;
       let stdoutBuf = '';
       const finish = (fn: () => void): void => {

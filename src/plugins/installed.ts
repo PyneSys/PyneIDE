@@ -90,6 +90,7 @@ export async function listInstalledPlugins(
   const result = await execChecked(pyneBin, ['--workdir', workdir, 'plugin', 'list', '--json'], log, {
     timeoutMs: 60 * 1000,
     env: { ...process.env, PYNE_WORK_DIR: workdir, PYNE_NO_LOGO: '1' },
+    use: 'query',
   });
   return parsePluginListJson(result.stdout);
 }
@@ -116,6 +117,7 @@ export async function installedDistributions(
   if (packages.length === 0) return new Map();
   const result = await execChecked(pythonBin, ['-I', '-c', DISTRIBUTION_VERSIONS, ...packages], log, {
     timeoutMs: 60 * 1000,
+    use: 'query',
   });
   return new Map(Object.entries(JSON.parse(result.stdout) as Record<string, string>));
 }

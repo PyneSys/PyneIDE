@@ -214,6 +214,7 @@ export async function verifyPython(
     const result = await execProcess(pythonBin, ['-X', 'utf8', '-c', VERIFY_SCRIPT], log, {
       timeoutMs: 30000,
       cancel,
+      use: 'query',
     });
     if (result.code !== 0) {
       return { ok: false, error: result.stderr.trim() || `exit code ${result.code}` };

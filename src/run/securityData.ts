@@ -457,7 +457,7 @@ export class SecurityDataService {
         }
       );
 
-      trackInterpreter(child, pythonBin);
+      trackInterpreter(child, pythonBin, 'query');
       let settled = false;
       let stdoutBuf = '';
       const timer = setTimeout(() => {

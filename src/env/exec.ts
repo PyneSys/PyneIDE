@@ -1,8 +1,8 @@
-import { trackInterpreter } from './usage';
 import { spawn } from 'node:child_process';
 
 import { CancelledError, type CancelToken } from './cancel';
 import type { Logger } from './constants';
+import { trackInterpreter, type InterpreterUse } from './usage';
 
 export interface ExecResult {
   code: number;
@@ -22,6 +22,8 @@ export interface ExecOptions {
    * is free to reformat.
    */
   onLine?: (line: string) => void;
+  /** How the child uses its interpreter's environment; default `lasting`. */
+  use?: InterpreterUse;
 }
 
 /** Split a byte stream into complete lines; chunks may cut a line in half. */
@@ -64,7 +66,7 @@ export function execProcess(
       cwd: options.cwd,
       windowsHide: true,
     });
-    trackInterpreter(child, command);
+    trackInterpreter(child, command, options.use);
     let stdout = '';
     let stderr = '';
 

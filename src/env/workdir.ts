@@ -93,7 +93,7 @@ export async function scaffoldWorkdirWithCli(
     args.push('--recreate-demo');
   }
   args.push('run', '--help');
-  await execChecked(pyneBin, args, log, { timeoutMs: 120000 });
+  await execChecked(pyneBin, args, log, { timeoutMs: 120000, use: 'query' });
   ensurePyrightConfig(workdir);
   return { workdir, demoScript, created };
 }

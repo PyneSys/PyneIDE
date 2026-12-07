@@ -247,6 +247,20 @@ test('a running interpreter defers automatic and manual package changes', async 
   assert.equal(f.installs.length, 2);
 });
 
+test('a package change waits for inspection processes instead of refusing', async (t) => {
+  const f = fixture(t);
+  await f.development.setup();
+  const query = new EventEmitter();
+  f.trackInterpreter(query, f.development.state.pythonBin, 'query');
+  assert.equal(f.development.busy, false);
+  const install = f.development.installPackages(['a-plugin'], 'Install');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(f.packages.length, 0);
+  query.emit('close', 0);
+  await install;
+  assert.equal(f.packages.length, 1);
+});
+
 test('fixed selection changes can downgrade and clearing it re-enables automatic updates', async (t) => {
   const f = fixture(t);
   await f.production.setup();
