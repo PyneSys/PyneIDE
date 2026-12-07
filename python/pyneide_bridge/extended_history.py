@@ -77,10 +77,6 @@ def install_prefill(provider: Any, bars: int,
                     fetch: Callable[[str, str, int], HistoryTail | None] = fetch_tail) -> PrefillStats:
     """Make the provider's next ``download_ohlcv`` start with the CDN history.
 
-    The CDN bars inside the requested window and after the already stored data are
-    saved first; the provider then downloads only what follows the last of them. A
-    CDN failure is logged and the download continues with the provider alone.
-
     :param provider: A Biquote provider instance bound to a symbol and timeframe.
     :param bars: The most bars to take from the CDN, counted from the newest one.
     :param fetch: The CDN reader (replaced in tests).
@@ -92,43 +88,109 @@ def install_prefill(provider: Any, bars: int,
     def download_ohlcv(time_from: datetime, time_to: datetime,
                        on_progress: Callable[[datetime], None] | None = None,
                        limit: int | None = None, with_extra: bool = False):
-        try:
-            tail = fetch(provider.symbol, provider.xchg_timeframe, bars)
-        except Exception as exc:  # The CDN is an extra: never fail the download on it
-            logger.warning("Extended history is unavailable for %s %s: %s",
-                           provider.symbol, provider.xchg_timeframe, exc)
-            tail = None
-        if tail is not None:
-            stats.available = tail.total
-            from_ms = _epoch_ms(time_from)
-            to_ms = _epoch_ms(time_to)
-            stored_until = provider.resume_timestamp
-            candles = [
-                OHLCV(int(record[0] * 1000), record[1], record[2], record[3], record[4], record[5])
-                for record in tail.records
-                if from_ms <= record[0] * 1000 <= to_ms
-                and (stored_until is None or record[0] * 1000 > stored_until)
-            ]
-            if candles:
-                if stored_until is not None and tail.records \
-                        and tail.records[0][0] * 1000 > stored_until:
-                    logger.warning("The stored data of %s %s ends before the extended history "
-                                   "starts: the file has a gap", provider.symbol,
-                                   provider.xchg_timeframe)
-                provider.save_ohlcv_data(candles)
-                stats.bars = len(candles)
-                last_ms = candles[-1].timestamp
-                # The provider's own bars up to here are already stored
-                provider.resume_timestamp = last_ms
-                last = datetime.fromtimestamp(last_ms / 1000, UTC).replace(tzinfo=None)
-                if on_progress is not None:
-                    on_progress(last)
-                time_from = max(_naive_utc(time_from), last)
-        return original(time_from, time_to, on_progress=on_progress, limit=limit,
-                        with_extra=with_extra)
+        return _prefilled_download(provider, original, bars, stats, fetch, time_from, time_to,
+                                   on_progress, limit, with_extra)
 
     provider.download_ohlcv = download_ohlcv
     return stats
+
+
+def enable_live_prefill(bars: int) -> bool:
+    """Prefill every download of the Biquote provider class in this process.
+
+    The live modes download their history through PyneCore, which builds the
+    provider itself; the class is patched instead of the instance. The limit is
+    fixed for the life of the bridge process.
+
+    :param bars: The most bars to take from the CDN; 0 or less leaves the class alone.
+    :return: Whether the class is (now) patched.
+    """
+    if bars <= 0:
+        return False
+    try:
+        from pynecore.core.plugin import load_plugin
+        provider_class = load_plugin(EXTENDED_PROVIDER)
+    except Exception:  # The plugin is not installed: there is nothing to prefill
+        return False
+    if getattr(provider_class, "_pyneide_prefill", False):
+        return True
+    original = provider_class.download_ohlcv
+
+    def download_ohlcv(self: Any, time_from: datetime, time_to: datetime,
+                       on_progress: Callable[[datetime], None] | None = None,
+                       limit: int | None = None, with_extra: bool = False):
+        bound = original.__get__(self, type(self))
+        return _prefilled_download(self, bound, bars, PrefillStats(limit=bars), fetch_tail,
+                                   time_from, time_to, on_progress, limit, with_extra)
+
+    provider_class.download_ohlcv = download_ohlcv
+    provider_class._pyneide_prefill = True
+    return True
+
+
+def _prefilled_download(provider: Any, original: Callable[..., Any], bars: int,
+                        stats: PrefillStats, fetch: Callable[[str, str, int], HistoryTail | None],
+                        time_from: datetime, time_to: datetime,
+                        on_progress: Callable[[datetime], None] | None,
+                        limit: int | None, with_extra: bool) -> Any:
+    """Save the CDN bars of the window, then let the provider download what follows them.
+
+    The CDN bars inside the requested window and after the already stored data
+    are saved first. The provider then starts at the last of them, and its bars
+    up to that one are dropped here: the PyneCore in-memory download replaces
+    ``save_ohlcv_data`` with a collector that would keep them. A CDN failure is
+    logged and the download continues with the provider alone.
+    """
+    try:
+        tail = fetch(provider.symbol, provider.xchg_timeframe, bars)
+    except Exception as exc:  # The CDN is an extra: never fail the download on it
+        logger.warning("Extended history is unavailable for %s %s: %s",
+                       provider.symbol, provider.xchg_timeframe, exc)
+        tail = None
+    if tail is None:
+        return original(time_from, time_to, on_progress=on_progress, limit=limit,
+                        with_extra=with_extra)
+
+    stats.available = tail.total
+    from_ms = _epoch_ms(time_from)
+    to_ms = _epoch_ms(time_to)
+    stored_until = provider.resume_timestamp
+    candles = [
+        OHLCV(int(record[0] * 1000), record[1], record[2], record[3], record[4], record[5])
+        for record in tail.records
+        if from_ms <= record[0] * 1000 <= to_ms
+        and (stored_until is None or record[0] * 1000 > stored_until)
+    ]
+    if not candles:
+        return original(time_from, time_to, on_progress=on_progress, limit=limit,
+                        with_extra=with_extra)
+
+    if stored_until is not None and tail.records[0][0] * 1000 > stored_until:
+        logger.warning("The stored data of %s %s ends before the extended history starts: "
+                       "the file has a gap", provider.symbol, provider.xchg_timeframe)
+    provider.save_ohlcv_data(candles)
+    stats.bars = len(candles)
+    boundary = candles[-1].timestamp
+    last = datetime.fromtimestamp(boundary / 1000, UTC).replace(tzinfo=None)
+    if on_progress is not None:
+        on_progress(last)
+
+    own_save = "save_ohlcv_data" in vars(provider)
+    save = provider.save_ohlcv_data
+
+    def save_after_boundary(data: OHLCV | list[OHLCV]) -> None:
+        batch = [data] if isinstance(data, OHLCV) else data
+        save([candle for candle in batch if candle.timestamp > boundary])
+
+    provider.save_ohlcv_data = save_after_boundary
+    try:
+        return original(max(_naive_utc(time_from), last), time_to, on_progress=on_progress,
+                        limit=limit, with_extra=with_extra)
+    finally:
+        if own_save:
+            provider.save_ohlcv_data = save
+        else:
+            del provider.save_ohlcv_data
 
 
 def _naive_utc(moment: datetime) -> datetime:

@@ -40,6 +40,14 @@ export function extendedHistoryBars(now = Date.now()): number {
   return hasHistoryKey(now) ? API_KEY_BAR_LIMIT : HONOR_SYSTEM_BAR_LIMIT;
 }
 
+/**
+ * The environment of a bridge process that downloads live history (a live run,
+ * the candle service): the limit is fixed for the life of the process.
+ */
+export function extendedHistoryEnv(now = Date.now()): Record<string, string> {
+  return { PYNEIDE_EXTENDED_HISTORY_BARS: String(extendedHistoryBars(now)) };
+}
+
 /** What the bridge reports about the prefill of one download. */
 export interface ExtendedHistoryResult {
   /** Bars taken from the CDN. */

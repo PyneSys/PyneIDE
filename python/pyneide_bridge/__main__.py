@@ -90,6 +90,12 @@ class _ScriptLogSignal(logging.Filter):
         return signalling_print
 
 
+def _enable_extended_history() -> None:
+    """Prefill the live modes' Biquote history with the limit the IDE host passed."""
+    from .extended_history import enable_live_prefill
+    enable_live_prefill(int(os.environ.get("PYNEIDE_EXTENDED_HISTORY_BARS") or 0))
+
+
 def main() -> int:
     proto_stream = _hijack_stdout()
 
@@ -214,6 +220,7 @@ def main() -> int:
     if args.candle_service:
         # The service owns stdin (its chart commands); no run Control here.
         try:
+            _enable_extended_history()
             from .candle_service import CandleService
             CandleService(Path(args.workdir).resolve(), emitter).serve()
             return 0
@@ -273,6 +280,7 @@ def main() -> int:
             return 1
         from .live import run_live
         try:
+            _enable_extended_history()
             return run_live(args, emitter, control)
         except Exception as exc:
             emitter.emit(error_event(exc))

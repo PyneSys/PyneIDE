@@ -14,6 +14,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as path from 'node:path';
 
+import { extendedHistoryEnv } from '../data/extendedHistory';
 import { trackInterpreter } from '../env/usage';
 import { BridgeRun, type BridgeEvent } from './bridgeClient';
 import type { HubLease, ProviderHubs } from './providerHub';
@@ -212,6 +213,7 @@ class CandleProcess {
           PYNE_WORK_DIR: workdir,
           PYTHONUNBUFFERED: '1',
           PYNE_NO_COLOR_LOG: '1',
+          ...extendedHistoryEnv(),
           ...lease.env,
         },
         stdio: ['pipe', 'pipe', 'pipe'],

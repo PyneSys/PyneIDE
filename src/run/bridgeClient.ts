@@ -6,6 +6,7 @@
  * stdout, forwards stderr lines (pynecore logs + user print()s) to a log
  * callback, and writes control commands (pause/resume/step/cancel) to stdin.
  */
+import { extendedHistoryEnv } from '../data/extendedHistory';
 import { trackInterpreter } from '../env/usage';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as path from 'node:path';
@@ -521,6 +522,7 @@ export class BridgeRun {
         // the output channel. The plain formatter emits the identical layout
         // unpadded, and colouring comes from the channel's `log` grammar anyway.
         PYNE_NO_COLOR_LOG: '1',
+        ...(opts.live ? extendedHistoryEnv() : {}),
         ...opts.env,
       },
       stdio: ['pipe', 'pipe', 'pipe'],

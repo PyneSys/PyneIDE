@@ -10,7 +10,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
 
 from pynecore.types.ohlcv import OHLCV  # noqa: E402
+from pyneide_bridge import extended_history  # noqa: E402
 from pyneide_bridge.extended_history import HistoryTail, install_prefill  # noqa: E402
+from unittest import mock  # noqa: E402
 
 HOUR = 3600
 
@@ -98,6 +100,36 @@ class PrefillTests(unittest.TestCase):
         provider.download_ohlcv(naive(0), naive(10 * HOUR))
         self.assertEqual(len(provider.saved), 1)
         self.assertEqual((stats.bars, stats.available), (0, 0))
+
+    def test_an_in_memory_collector_gets_no_duplicate_at_the_seam(self):
+        """PyneCore's in-memory download swaps in a collector that ignores resume_timestamp."""
+        cdn = [record(t * HOUR) for t in range(100, 110)]
+        provider = Provider(own=[109 * HOUR, 110 * HOUR])
+        collected = []
+        provider.save_ohlcv_data = lambda data: collected.extend(data)
+        install_prefill(provider, 5000, fetch=lambda *_: HistoryTail(records=cdn, total=10))
+        provider.download_ohlcv(naive(0), naive(200 * HOUR))
+        self.assertEqual([c.timestamp // 1000 for c in collected],
+                         [t * HOUR for t in range(100, 111)])
+        self.assertIn('save_ohlcv_data', vars(provider))
+
+    def test_the_live_modes_patch_the_provider_class_once(self):
+        class Biquote(Provider):
+            def __init__(self):
+                super().__init__(own=[109 * HOUR, 110 * HOUR])
+
+        cdn = HistoryTail(records=[record(t * HOUR) for t in range(100, 110)], total=10)
+        with mock.patch('pynecore.core.plugin.load_plugin', return_value=Biquote), \
+                mock.patch.object(extended_history, 'fetch_tail', return_value=cdn) as fetch:
+            self.assertFalse(extended_history.enable_live_prefill(0))
+            self.assertTrue(extended_history.enable_live_prefill(5000))
+            self.assertTrue(extended_history.enable_live_prefill(5000))
+            provider = Biquote()
+            provider.download_ohlcv(naive(0), naive(200 * HOUR))
+        fetch.assert_called_once_with('EURUSD', '1h', 5000)
+        self.assertEqual([c.timestamp // 1000 for c in provider.saved],
+                         [t * HOUR for t in range(100, 111)])
+        self.assertNotIn('save_ohlcv_data', vars(provider))
 
 
 if __name__ == '__main__':

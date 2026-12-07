@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Extended history for Biquote: downloads from the Symbol Browser start with the longer history
   PyneSys keeps for Biquote symbols, up to 5,000 bars, or 25,000 bars with a PyneSys API key.
   The download bar shows how far back it reaches for the selected symbol and timeframe.
+  Live runs and live charts on Biquote load their history the same way.
 - New managed environments include the Biquote plugin (PyneCore 6.16.1 or newer). Existing
   environments get it with their next PyneCore update.
 
