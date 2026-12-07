@@ -7,6 +7,8 @@ export interface EquitySample {
 }
 
 export interface EquityPoint {
+  /** Position in {@link EquitySummary.points}: the x of the point. */
+  index: number;
   timestamp: number;
   equity: number;
   pnl: number;
@@ -43,8 +45,18 @@ interface EquityLayout {
   ratio: number;
   plotWidth: number;
   plotHeight: number;
-  xFor: (timestamp: number) => number;
+  xFor: (index: number) => number;
   yFor: (value: number) => number;
+}
+
+/**
+ * The x of the point at `index` of `count` points. The axis runs by bar, not
+ * by time: a span without bars (a weekend, a session break) takes no width, so
+ * the curve stays as continuous as the price chart it belongs to.
+ */
+function xForIndex(index: number, count: number, plotWidth: number): number {
+  const fraction = count > 1 ? index / (count - 1) : 0;
+  return PAD.left + Math.min(1, Math.max(0, fraction)) * plotWidth;
 }
 
 /** Search the full-resolution series, including points omitted from the trace. */
@@ -54,19 +66,8 @@ export function equityPointAtX(
   plotWidth: number
 ): EquityPoint | undefined {
   if (!points.length) return undefined;
-  const first = points[0].timestamp;
-  const last = points[points.length - 1].timestamp;
-  const timestamp = first + Math.min(1, Math.max(0, (x - PAD.left) / plotWidth)) * (last - first);
-  let low = 0;
-  let high = points.length - 1;
-  while (low < high) {
-    const mid = Math.floor((low + high) / 2);
-    if (points[mid].timestamp < timestamp) low = mid + 1;
-    else high = mid;
-  }
-  const before = points[Math.max(0, low - 1)];
-  const after = points[low];
-  return timestamp - before.timestamp <= after.timestamp - timestamp ? before : after;
+  const fraction = Math.min(1, Math.max(0, (x - PAD.left) / plotWidth));
+  return points[Math.round(fraction * (points.length - 1))];
 }
 
 /** Keep pointer repaints separate from the potentially large equity trace. */
@@ -147,7 +148,7 @@ export class EquityCrosshair {
     const point = this.point();
     if (!point) return;
 
-    const x = layout.xFor(point.timestamp);
+    const x = layout.xFor(point.index);
     const y = layout.yFor(point.pnl);
     ctx.beginPath();
     ctx.moveTo(x, PAD.top);
@@ -211,12 +212,12 @@ export function calculateEquitySummary(
   let maxPnl = 0;
   let excursions: EquityExcursions | null | undefined;
 
-  const points = finite.map((sample) => {
+  const points = finite.map((sample, index) => {
     const pnl = sample.equity - initialEquity;
     minPnl = Math.min(minPnl, pnl);
     maxPnl = Math.max(maxPnl, pnl);
     if (sample.excursions) excursions = sample.excursions;
-    return { timestamp: sample.timestamp, equity: sample.equity, pnl };
+    return { index, timestamp: sample.timestamp, equity: sample.equity, pnl };
   });
 
   const finalEquity = points[points.length - 1].equity;
@@ -236,14 +237,53 @@ export function calculateEquitySummary(
   };
 }
 
-function formatAxis(value: number): string {
+export interface AxisTicks {
+  values: number[];
+  step: number;
+}
+
+/**
+ * Round grid values for `[min, max]`: the 1, 2, 2.5 or 5 times power-of-ten
+ * step whose interval count is nearest to `target`, and its multiples inside
+ * the range.
+ */
+export function axisTicks(min: number, max: number, target = 4): AxisTicks {
+  const range = max - min;
+  if (!(range > 0) || !Number.isFinite(range)) return { values: [min], step: 0 };
+  const magnitude = 10 ** Math.floor(Math.log10(range / Math.max(1, target)));
+  let step = magnitude;
+  for (const m of [2, 2.5, 5, 10]) {
+    const candidate = m * magnitude;
+    if (Math.abs(range / candidate - target) < Math.abs(range / step - target)) step = candidate;
+  }
+  const values: number[] = [];
+  for (let i = Math.ceil(min / step); i * step <= max; i++) {
+    // `i * step` keeps float dust (3 * 0.1); a zero must not read as `-0`
+    values.push(Number((i * step).toPrecision(12)) || 0);
+  }
+  return { values, step };
+}
+
+/** Decimals that show every multiple of `step` exactly. */
+function stepDecimals(step: number): number {
+  let decimals = 0;
+  while (decimals < 8 && Math.abs(Math.round(step * 10 ** decimals) - step * 10 ** decimals) > 1e-6) {
+    decimals++;
+  }
+  return decimals;
+}
+
+/** An axis label, with the precision the grid `step` needs to tell the lines apart. */
+export function formatAxis(value: number, step: number): string {
   const abs = Math.abs(value);
   const sign = value > 0 ? '+' : value < 0 ? '−' : '';
-  if (abs >= 1_000_000_000) return `${sign}${(abs / 1_000_000_000).toFixed(1)}B`;
-  if (abs >= 1_000_000) return `${sign}${(abs / 1_000_000).toFixed(1)}M`;
-  if (abs >= 1_000) return `${sign}${(abs / 1_000).toFixed(1)}K`;
-  if (abs >= 10) return `${sign}${abs.toFixed(0)}`;
-  return `${sign}${abs.toFixed(2)}`;
+  const scale = Math.max(abs, step);
+  const [unit, suffix] =
+    scale >= 1_000_000_000 ? [1_000_000_000, 'B'] :
+    scale >= 1_000_000 ? [1_000_000, 'M'] :
+    scale >= 10_000 ? [1_000, 'K'] :
+    [1, ''];
+  return `${sign}${(abs / unit).toFixed(stepDecimals(step / unit))}${suffix}`;
 }
 
 function dateLabel(timestamp: number): string {
@@ -308,19 +348,15 @@ export function drawEquityCurve(
   const minY = Math.min(0, summary.minPnl) - padding;
   const maxY = Math.max(0, summary.maxPnl) + padding;
   const yRange = Math.max(Number.EPSILON, maxY - minY);
-  const xFor = (timestamp: number): number => {
-    const first = summary.points[0].timestamp;
-    const last = summary.points[summary.points.length - 1].timestamp;
-    const fraction = last === first ? 0 : (timestamp - first) / (last - first);
-    return PAD.left + Math.min(1, Math.max(0, fraction)) * plotWidth;
-  };
+  const count = summary.points.length;
+  const xFor = (index: number): number => xForIndex(index, count, plotWidth);
   const yFor = (value: number): number => PAD.top + ((maxY - value) / yRange) * plotHeight;
 
   ctx.font = '10px sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  for (let i = 0; i <= 4; i++) {
-    const value = maxY - (yRange * i) / 4;
+  const ticks = axisTicks(minY, maxY);
+  for (const value of ticks.values) {
     const y = yFor(value);
     ctx.beginPath();
     ctx.moveTo(PAD.left, y);
@@ -329,7 +365,7 @@ export function drawEquityCurve(
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.fillStyle = theme.muted;
-    ctx.fillText(formatAxis(value), PAD.left + plotWidth + 7, y);
+    ctx.fillText(formatAxis(value, ticks.step), PAD.left + plotWidth + 7, y);
   }
 
   const points = displayPoints(summary.points, plotWidth);
@@ -337,7 +373,7 @@ export function drawEquityCurve(
   const trace = (): void => {
     ctx.beginPath();
     for (let i = 0; i < points.length; i++) {
-      const x = xFor(points[i].timestamp);
+      const x = xFor(points[i].index);
       const y = yFor(points[i].pnl);
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
@@ -345,8 +381,8 @@ export function drawEquityCurve(
   };
   const area = (): void => {
     trace();
-    ctx.lineTo(xFor(points[points.length - 1].timestamp), zeroY);
-    ctx.lineTo(xFor(points[0].timestamp), zeroY);
+    ctx.lineTo(xFor(points[points.length - 1].index), zeroY);
+    ctx.lineTo(xFor(points[0].index), zeroY);
     ctx.closePath();
   };
 
@@ -388,7 +424,7 @@ export function drawEquityCurve(
 
   const last = summary.points[summary.points.length - 1];
   ctx.beginPath();
-  ctx.arc(xFor(last.timestamp), yFor(last.pnl), 3, 0, Math.PI * 2);
+  ctx.arc(xFor(last.index), yFor(last.pnl), 3, 0, Math.PI * 2);
   ctx.fillStyle = last.pnl >= 0 ? theme.positive : theme.negative;
   ctx.fill();
 

@@ -448,7 +448,8 @@ interface RunState {
   tickOpenTrades?: TradeRecord[];
   tickTradesVersion: number;
   feedStatus?: FeedStatusEvent;
-  /** `listedTradesStamp` the trades table was last rendered with, live. */
+  /** `listedTradesStamp` the Trades tab was last rendered with, live: its
+   * count, and its table while that is the open tab. */
   renderedTrades: number;
   tradeMarkerIndicatorId?: string;
   /** Visible barcolor plots, read by the candle color callback at draw time. */
@@ -2814,9 +2815,12 @@ function uiTick(): void {
     if (!isFrozen()) renderDrawingTables(st);
     if (st.live) {
       ensureTradeMarkerIndicator(st);
-      if (listedTradesStamp(st) !== st.renderedTrades && activeTab === 'trades' && !isFrozen()) {
+      if (listedTradesStamp(st) !== st.renderedTrades && !isFrozen()) {
         st.renderedTrades = listedTradesStamp(st);
-        renderTables();
+        // The count follows the trades whichever tab is open; the table is
+        // rebuilt only while on screen (switching to it renders it anyway).
+        if (activeTab === 'trades') renderTables();
+        else syncTradesTabLabel(st);
       }
     }
     refreshDataWindow();
@@ -3364,6 +3368,10 @@ function paintRobustness(): void {
   });
 }
 
+function syncTradesTabLabel(st: RunState): void {
+  if (tabTradesEl) tabTradesEl.textContent = `Trades (${listedTrades(st).length})`;
+}
+
 function renderTables(): void {
   if (!tabBodyEl || !bottomEl) return;
   if (activeTab !== 'performance' || bottomEl.classList.contains('collapsed')) {
@@ -3376,7 +3384,7 @@ function renderTables(): void {
   if (tabRobustnessEl) tabRobustnessEl.hidden = !state?.robustness;
   if (tabPerformanceEl) tabPerformanceEl.hidden = state?.start.scriptType !== 'strategy';
   if (strategyPropertiesEl) strategyPropertiesEl.hidden = state?.start.scriptType !== 'strategy';
-  if (tabTradesEl && state) tabTradesEl.textContent = `Trades (${listedTrades(state).length})`;
+  if (state) syncTradesTabLabel(state);
   if (bottomEl.classList.contains('collapsed')) return;
   tabBodyEl.innerHTML =
     activeTab === 'performance'
