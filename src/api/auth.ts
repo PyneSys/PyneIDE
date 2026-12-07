@@ -3,6 +3,7 @@ import * as path from 'node:path';
 
 import * as vscode from 'vscode';
 
+import { setExtendedHistoryKey } from '../data/extendedHistory';
 import { resolveWorkspaceWorkdir } from '../env/workdirConfig';
 import { apiTarget, flattenErrorMessage } from '../net/errors';
 import { showNetworkError } from '../net/notify';
@@ -114,6 +115,7 @@ export class AuthService {
 
   private async refreshSignedInContext(): Promise<void> {
     const key = await this.getKey();
+    setExtendedHistoryKey(key === undefined ? undefined : (jwtExpiry(key) ?? null));
     void vscode.commands.executeCommand('setContext', 'pyneide.signedIn', key !== undefined);
   }
 

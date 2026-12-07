@@ -48,6 +48,7 @@ from pynecore.core.plugin import (LiveProviderPlugin, ProviderPlugin, discover_p
 from pynecore.core.syminfo import SymInfo
 from pynecore.lib.timeframe import in_seconds
 
+from .extended_history import EXTENDED_PROVIDER, PrefillStats, install_prefill
 from .protocol import Emitter
 
 _SYMINFO_CACHE_MAX = 200
@@ -423,6 +424,13 @@ class ProviderService:
                     and self._file_starts_at(inst.ohlcv_path, time_from):
                 time_from = "continue"
 
+            # PyneIDE's extended history: the host sends the bar limit only when the
+            # feature applies to the user (see src/data/extendedHistory.ts).
+            extended_bars = int(params.get("extended_history_bars") or 0)
+            prefill: PrefillStats | None = None
+            if extended_bars > 0 and provider_name == EXTENDED_PROVIDER:
+                prefill = install_prefill(inst, extended_bars)
+
             def on_start(plan: DownloadPlan) -> None:
                 self.emitter.emit({
                     "e": "progress", "id": rid, "done": 0,
@@ -464,6 +472,8 @@ class ProviderService:
                     "fetch_all": result.fetch_all,
                     "syminfo": serialize_syminfo(result.syminfo)
                     if result.syminfo is not None else None,
+                    "extended_history": dataclasses.asdict(prefill)
+                    if prefill is not None else None,
                 },
             })
         except _DownloadCancelled:

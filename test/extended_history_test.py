@@ -1,0 +1,104 @@
+"""Unit tests of the bridge's extended-history prefill (no network).
+
+Run with a Python that has pynecore: ``python test/extended_history_test.py``.
+"""
+from datetime import UTC, datetime
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'python'))
+
+from pynecore.types.ohlcv import OHLCV  # noqa: E402
+from pyneide_bridge.extended_history import HistoryTail, install_prefill  # noqa: E402
+
+HOUR = 3600
+
+
+def record(t: float, price: float = 1.0):
+    return (t, price, price + 0.5, price - 0.5, price, 10.0)
+
+
+def naive(seconds: float) -> datetime:
+    return datetime.fromtimestamp(seconds, UTC).replace(tzinfo=None)
+
+
+class Provider:
+    """The slice of a provider the prefill touches; its own bars are fixed open times."""
+
+    def __init__(self, own: list[float], resume_ms: int | None = None):
+        self.symbol = 'EURUSD'
+        self.xchg_timeframe = '1h'
+        self.resume_timestamp = resume_ms
+        self.saved: list = []
+        self.own = own
+        self.calls: list[tuple[datetime, datetime]] = []
+
+    def save_ohlcv_data(self, data):
+        boundary = self.resume_timestamp
+        self.saved.extend(c for c in data if boundary is None or c.timestamp > boundary)
+
+    def download_ohlcv(self, time_from, time_to, on_progress=None, limit=None, with_extra=False):
+        self.calls.append((time_from, time_to))
+        start_ms = int(time_from.replace(tzinfo=UTC).timestamp() * 1000)
+        self.save_ohlcv_data([OHLCV(int(t * 1000), 2.0, 2.5, 1.5, 2.0, 1.0)
+                              for t in self.own if t * 1000 >= start_ms])
+
+
+class PrefillTests(unittest.TestCase):
+    def test_cdn_bars_come_first_and_the_provider_continues_after_them(self):
+        cdn = [record(t * HOUR) for t in range(100, 110)]
+        provider = Provider(own=[108 * HOUR, 109 * HOUR, 110 * HOUR, 111 * HOUR])
+        fetched = []
+
+        def fetch(symbol, timeframe, bars):
+            fetched.append((symbol, timeframe, bars))
+            return HistoryTail(records=cdn, total=len(cdn))
+
+        stats = install_prefill(provider, 5000, fetch=fetch)
+        progress = []
+        provider.download_ohlcv(naive(0), naive(200 * HOUR), on_progress=progress.append)
+
+        self.assertEqual(fetched, [('EURUSD', '1h', 5000)])
+        times = [c.timestamp // 1000 for c in provider.saved]
+        self.assertEqual(times, [t * HOUR for t in range(100, 112)])
+        # The overlap (108, 109) is the CDN's, the provider adds only what follows
+        self.assertEqual([c.open for c in provider.saved][8:10], [1.0, 1.0])
+        self.assertEqual(provider.calls, [(naive(109 * HOUR), naive(200 * HOUR))])
+        self.assertEqual(progress, [naive(109 * HOUR)])
+        self.assertEqual((stats.bars, stats.available, stats.limit), (10, 10, 5000))
+
+    def test_only_bars_inside_the_window_and_after_the_stored_data_are_written(self):
+        cdn = [record(t * HOUR) for t in range(100, 110)]
+        provider = Provider(own=[], resume_ms=103 * HOUR * 1000)
+        stats = install_prefill(provider, 5000,
+                                fetch=lambda *_: HistoryTail(records=cdn, total=40))
+        provider.download_ohlcv(naive(102 * HOUR), naive(107 * HOUR))
+
+        self.assertEqual([c.timestamp // 1000 for c in provider.saved],
+                         [t * HOUR for t in range(104, 108)])
+        self.assertEqual((stats.bars, stats.available), (4, 40))
+
+    def test_a_cdn_failure_leaves_the_download_to_the_provider(self):
+        provider = Provider(own=[5 * HOUR, 6 * HOUR])
+
+        def fail(*_):
+            raise OSError('offline')
+
+        with self.assertLogs('pyneide_bridge.extended_history', level='WARNING'):
+            stats = install_prefill(provider, 5000, fetch=fail)
+            provider.download_ohlcv(naive(0), naive(10 * HOUR))
+        self.assertEqual([c.timestamp // 1000 for c in provider.saved], [5 * HOUR, 6 * HOUR])
+        self.assertEqual(provider.calls, [(naive(0), naive(10 * HOUR))])
+        self.assertEqual(stats.bars, 0)
+
+    def test_a_pair_missing_from_the_cdn_is_not_an_error(self):
+        provider = Provider(own=[5 * HOUR])
+        stats = install_prefill(provider, 5000, fetch=lambda *_: None)
+        provider.download_ohlcv(naive(0), naive(10 * HOUR))
+        self.assertEqual(len(provider.saved), 1)
+        self.assertEqual((stats.bars, stats.available), (0, 0))
+
+
+if __name__ == '__main__':
+    unittest.main()

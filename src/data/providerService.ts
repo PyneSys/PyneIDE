@@ -16,6 +16,7 @@
  * PyneCore that has none) it runs its own process as described above.
  */
 import { trackInterpreter } from '../env/usage';
+import { extendedHistoryBars, type ExtendedHistoryResult } from './extendedHistory';
 import type { HubService, ProviderHubs } from '../run/providerHub';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import * as path from 'node:path';
@@ -126,6 +127,11 @@ export class ProviderService {
     }
     if (this.paused) {
       return { id: -1, result: Promise.reject(new Error('PyneCore is being updated')) };
+    }
+    if (method === 'download') {
+      // Every download front-end gets the user's extended-history limit; the
+      // bridge applies it to the providers the feature covers.
+      params = { extended_history_bars: extendedHistoryBars(), ...params };
     }
     const id = nextRequestId++;
     const timeoutMs = options.timeoutMs ?? 60_000;
@@ -464,6 +470,8 @@ export interface DownloadResult {
   to: number;
   fetch_all: boolean;
   syminfo: SymInfoDict | null;
+  /** The extended-history prefill; null when it did not apply. Missing from older bridges. */
+  extended_history?: ExtendedHistoryResult | null;
 }
 
 export interface DownloadRequest {
