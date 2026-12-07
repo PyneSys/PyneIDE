@@ -92,7 +92,8 @@ try {
 
   const chart = await setup(
     '<div id="script-legend" hidden></div><button id="tb-legend"></button>' +
-    '<div id="chart" style="width:800px;height:400px"></div><div id="bottom">' +
+    '<div id="chart-row"><aside id="drawing-tools" hidden></aside><div id="chart-area">' +
+    '<div id="chart" style="width:800px;height:400px"></div></div></div><div id="bottom">' +
     '<button id="tab-trades"></button><button id="tab-stats"></button><div id="tab-body"></div></div>',
     'chart-webview.js'
   );
