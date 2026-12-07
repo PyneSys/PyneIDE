@@ -4,6 +4,7 @@
  * long-lived Python RPC process); the webview drives the UI and posts user
  * actions, the host answers with data or error states.
  */
+import type { ExtendedHistoryInfo, ExtendedHistoryResult } from './extendedHistory';
 import type { BrokerInfo, ProviderInfo, SymInfoDict } from './providerService';
 
 /** The last-used selection, restored from globalState on open. */
@@ -38,8 +39,18 @@ export type BrowserInMessage =
   // Does a download of the current symbol + timeframe already have a file?
   // Drives the smart From default and the Truncate toggle (TUI parity).
   | { type: 'targetInfo'; reqId: number; exists: boolean; error?: string }
+  // How deep PyneIDE's extended history reaches for the target (same reqId as
+  // targetInfo); null when the provider or pair has none.
+  | { type: 'extendedHistory'; reqId: number; info: ExtendedHistoryInfo | null; hasKey: boolean }
   | { type: 'downloadProgress'; done: number; total: number; indeterminate?: boolean }
-  | { type: 'downloadDone'; ohlcvPath: string; barsWritten: number; symbol: string }
+  | {
+      type: 'downloadDone';
+      ohlcvPath: string;
+      barsWritten: number;
+      symbol: string;
+      extended?: ExtendedHistoryResult | null;
+      hasKey: boolean;
+    }
   | { type: 'downloadError'; kind: string; message: string; retryable: boolean }
   // Seed the search box + timeframe for a security-download prefill.
   | { type: 'prefill'; symbol: string; timeframe?: string }
@@ -72,6 +83,8 @@ export type BrowserOutMessage =
       extraData: boolean;
     }
   | { type: 'cancelDownload' }
+  // Add a PyneSys API key (the extended history row's link).
+  | { type: 'signIn' }
   | {
       type: 'startLive';
       provider: string;

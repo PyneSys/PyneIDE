@@ -11,6 +11,7 @@
  */
 import { defaultBroker } from '../brokerDefaults';
 import { TIMEFRAMES } from '../timeframes';
+import type { ExtendedHistoryInfo, ExtendedHistoryResult } from '../extendedHistory';
 import type {
   BrokerInfo,
   ProviderInfo,
@@ -44,6 +45,12 @@ const FROM_OPTIONS: [string, string][] = [
   ['365', '365 days back'],
   [CUSTOM, 'Custom date…'],
 ];
+/** From value: the whole PyneIDE extended history the user's limit allows. */
+const EXTENDED = 'extended';
+/** From value: the API key's history, shown disabled without a key. */
+const EXTENDED_KEY = 'extended-key';
+/** The provider PyneIDE's extended history covers (see ../extendedHistory.ts). */
+const EXTENDED_PROVIDER = 'biquote';
 const TO_OPTIONS: [string, string][] = [
   ['now', 'now'],
   [CUSTOM, 'Custom date…'],
@@ -97,6 +104,7 @@ const progressWrap = el<HTMLDivElement>('progress-wrap');
 const progressFill = el<HTMLDivElement>('progress-fill');
 const progressText = el<HTMLSpanElement>('progress-text');
 const downMsg = el<HTMLDivElement>('down-msg');
+const historyRow = el<HTMLDivElement>('history-row');
 
 // --- state -------------------------------------------------------------------
 
@@ -124,6 +132,12 @@ let targetExists = false;
 let smartFromPending = false;
 /** Last target-probe failure (an invalid custom timeframe, or a dead service). */
 let targetError: string | undefined;
+/** PyneIDE's extended history of the current target; null until known or when there is none. */
+let extended: { info: ExtendedHistoryInfo; hasKey: boolean } | null = null;
+/** The provider|symbol|timeframe `extended` belongs to: a re-probe of the same target keeps it. */
+let extendedTarget = '';
+/** From was set by the smart default, not by the user, so a later answer may re-pick it. */
+let fromAutoPicked = false;
 
 // --- init / messaging --------------------------------------------------------
 
@@ -151,11 +165,14 @@ window.addEventListener('message', (ev: MessageEvent<BrowserInMessage>) => {
     case 'targetInfo':
       if (msg.reqId === lastTargetReqId) onTargetInfo(msg.exists, msg.error);
       break;
+    case 'extendedHistory':
+      if (msg.reqId === lastTargetReqId) onExtendedHistory(msg.info, msg.hasKey);
+      break;
     case 'downloadProgress':
       onProgress(msg.done, msg.total, msg.indeterminate);
       break;
     case 'downloadDone':
-      onDownloadDone(msg.symbol, msg.barsWritten);
+      onDownloadDone(msg.symbol, msg.barsWritten, msg.extended ?? null, msg.hasKey);
       break;
     case 'downloadError':
       onDownloadError(msg.message);
@@ -228,11 +245,97 @@ function fillRangeOptions(): void {
       ? liveMode.from
       : LIVE_FROM_OPTIONS[0][0]);
   } else {
-    fillOptions(fromSel, FROM_OPTIONS);
+    fillFromOptions();
     setFrom('continue');
   }
   fillOptions(toSel, TO_OPTIONS);
   setTo('now');
+}
+
+/**
+ * The download From choices: the extended history first when the target has
+ * one, with the API key's deeper history shown (disabled) without a key. The
+ * current choice survives a rebuild when it still exists.
+ */
+function fillFromOptions(): void {
+  const current = fromSel.value;
+  const options: [string, string][] = [FROM_OPTIONS[0]];
+  if (extended) {
+    const { info, hasKey } = extended;
+    options.push([EXTENDED, `Extended history (${count(hasKey ? info.keyBars : info.freeBars)} bars)`]);
+    if (!hasKey && info.keyBars > info.freeBars) {
+      options.push([EXTENDED_KEY, `${count(info.keyBars)} bars with a PyneSys subscription`]);
+    }
+  }
+  options.push(...FROM_OPTIONS.slice(1));
+  fillOptions(fromSel, options);
+  const keyOption = fromSel.querySelector<HTMLOptionElement>(`option[value="${EXTENDED_KEY}"]`);
+  if (keyOption) keyOption.disabled = true;
+  if (options.some(([value]) => value === current) && current !== EXTENDED_KEY) setFrom(current);
+  else setFrom(current === EXTENDED ? '365' : 'continue');
+}
+
+function setExtended(next: { info: ExtendedHistoryInfo; hasKey: boolean } | null): void {
+  extended = next;
+  if (!liveMode) fillFromOptions();
+  renderHistoryRow();
+}
+
+function onExtendedHistory(info: ExtendedHistoryInfo | null, hasKey: boolean): void {
+  setExtended(info ? { info, hasKey } : null);
+  // The smart default ran before this answer: starting a new file, take the extended history
+  if (info && !liveMode && fromAutoPicked && !targetExists && fromSel.value === '365') {
+    setFrom(EXTENDED);
+  }
+}
+
+/**
+ * The line under the download bar for the provider the extended history covers:
+ * how deep the history reaches, what an API key adds, and the data attribution.
+ * Built from text nodes: nothing from the host is parsed as HTML.
+ */
+function renderHistoryRow(): void {
+  historyRow.textContent = '';
+  if (liveMode || providerSel.value !== EXTENDED_PROVIDER) {
+    historyRow.hidden = true;
+    return;
+  }
+  const text = (value: string): void => {
+    historyRow.appendChild(document.createTextNode(value));
+  };
+  if (extended) {
+    const { info, hasKey } = extended;
+    if (hasKey) {
+      text(`Extended history by PyneIDE: ${count(info.keyBars)} bars, from ${isoDate(info.keyFrom)}. ` +
+        'Thank you for supporting PyneSys. ');
+    } else {
+      text(`Extended history by PyneIDE: ${count(info.freeBars)} bars, from ${isoDate(info.freeFrom)}. `);
+      if (info.keyBars > info.freeBars) {
+        text('Collecting this history is ongoing work: a PyneSys subscription unlocks ' +
+          `${count(info.keyBars)} bars, from ${isoDate(info.keyFrom)}. `);
+        const link = document.createElement('a');
+        link.href = '#';
+        link.textContent = 'Add API key';
+        link.addEventListener('click', (ev) => {
+          ev.preventDefault();
+          vscode.postMessage({ type: 'signIn' });
+        });
+        historyRow.appendChild(link);
+        text('. ');
+      }
+    }
+  }
+  text('Market data by biquote.');
+  historyRow.hidden = false;
+}
+
+function count(value: number): string {
+  return value.toLocaleString('en-US');
+}
+
+/** Epoch seconds as `YYYY-MM-DD` (UTC). */
+function isoDate(seconds: number): string {
+  return new Date(seconds * 1000).toISOString().slice(0, 10);
 }
 
 /**
@@ -279,6 +382,7 @@ function setLiveMode(live: LiveModeInfo | null): void {
       : '',
     ''
   );
+  renderHistoryRow();
   updateDownloadEnabled();
 }
 
@@ -702,6 +806,11 @@ function scheduleTargetProbe(smartFrom: boolean): void {
   truncateChk.checked = false;
   const symbol = selectedSymbol();
   const timeframe = currentTimeframe();
+  const target = `${providerSel.value}|${symbol ?? ''}|${timeframe}`;
+  if (target !== extendedTarget) {
+    extendedTarget = target;
+    setExtended(null);
+  }
   updateDownloadEnabled();
   if (!symbol || !timeframe) {
     setTargetExists(false);
@@ -746,6 +855,8 @@ function resetTarget(): void {
   smartFromPending = false;
   setTargetError(undefined);
   setTargetExists(false);
+  extendedTarget = '';
+  setExtended(null);
 }
 
 function setTargetExists(exists: boolean): void {
@@ -758,7 +869,10 @@ function setTargetExists(exists: boolean): void {
   if (!exists || appeared) truncateChk.checked = false;
   if (smartFromPending) {
     smartFromPending = false;
-    if (!liveMode) setFrom(exists ? 'continue' : '365');
+    if (!liveMode) {
+      setFrom(exists ? 'continue' : extended ? EXTENDED : '365');
+      fromAutoPicked = true;
+    }
   }
 }
 
@@ -775,6 +889,7 @@ timeframeCustom.addEventListener('input', () => scheduleTargetProbe(false));
 timeframeCustom.addEventListener('change', persist);
 fromSel.addEventListener('change', () => {
   fromDate.hidden = fromSel.value !== CUSTOM;
+  fromAutoPicked = false;
 });
 toSel.addEventListener('change', () => {
   toDate.hidden = toSel.value !== CUSTOM;
@@ -803,6 +918,10 @@ function resolveFrom(): number | 'continue' | undefined {
   const v = fromSel.value;
   if (v === 'continue') return 'continue';
   if (v === CUSTOM) return dateToEpoch(fromDate.value);
+  if (v === EXTENDED) {
+    if (!extended) return undefined;
+    return extended.hasKey ? extended.info.keyFrom : extended.info.freeFrom;
+  }
   const days = Number(v);
   return Math.floor(Date.now() / 1000) - days * 86400;
 }
@@ -901,9 +1020,22 @@ function setProgress(done: number, total: number, indeterminate: boolean): void 
   progressText.textContent = `${Math.round(pct)}%`;
 }
 
-function onDownloadDone(symbol: string, bars: number): void {
+function onDownloadDone(
+  symbol: string,
+  bars: number,
+  prefill: ExtendedHistoryResult | null,
+  hasKey: boolean
+): void {
   endDownload();
-  setDownMsg(`Downloaded ${symbol}: ${bars.toLocaleString('en-US')} bars.`, 'ok');
+  let text = `Downloaded ${symbol}: ${count(bars)} bars.`;
+  if (prefill && prefill.bars > 0) {
+    text += ` ${count(prefill.bars)} of them came from the PyneIDE extended history.`;
+    const more = prefill.available - prefill.bars;
+    if (!hasKey && prefill.bars >= prefill.limit && more > 0) {
+      text += ` ${count(more)} more are available with a PyneSys subscription.`;
+    }
+  }
+  setDownMsg(text, 'ok');
   // The file exists now: re-probe so Truncate shows up for a repeat download.
   scheduleTargetProbe(false);
 }

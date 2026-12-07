@@ -1973,6 +1973,7 @@
     "test:data-select": "node --test test/dataSelect.test.mjs",
     "test:runtime-error": "node --test test/runtimeError.test.mjs",
     "test:symbol-browser-download": "node --test test/symbolBrowserDownload.test.mjs",
+    "test:extended-history": "node --test test/extendedHistory.test.mjs",
     "test:download": "node --test test/download.test.mjs",
     "release:check": "node scripts/release.mjs",
     "test:release": "node --test test/release.test.mjs",

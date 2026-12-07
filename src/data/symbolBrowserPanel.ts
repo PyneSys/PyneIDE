@@ -22,6 +22,13 @@ import { explainError, providerTarget } from '../net/errors';
 import type { LiveChartEnv } from '../run/liveChartService';
 import { liveProviderString, type LiveTarget } from '../run/liveTarget';
 import { writeSymbolMapEntry } from '../run/symbolMapFile';
+import {
+  EXTENDED_PROVIDER,
+  hasHistoryKey,
+  onHistoryKeyChange,
+  probeExtendedHistory,
+  type ExtendedHistoryInfo,
+} from './extendedHistory';
 import { OhlcvEditorProvider } from './ohlcvEditor';
 import { parseSymInfo } from './syminfo';
 import {
@@ -113,6 +120,8 @@ export class SymbolBrowserPanel {
   private readonly disposables: vscode.Disposable[] = [];
   private activeDownloadId: number | undefined;
   private changingPackages = false;
+  /** The last extended-history answer, re-sent when the API key changes. */
+  private extendedHistory: { reqId: number; info: ExtendedHistoryInfo | null } | undefined;
   /** Armed security-download prefill (map write + Run offer after download). */
   private prefill: SecurityPrefill | undefined;
   /** Armed live-chart pick: Start Live resolves it, anything else cancels it. */
@@ -223,6 +232,28 @@ export class SymbolBrowserPanel {
       this.disposables
     );
     this.panel.onDidDispose(() => this.dispose(), null, this.disposables);
+    // Signing in or out changes the extended-history limit the bar shows
+    const unsubscribe = onHistoryKeyChange(() => this.postExtendedHistory());
+    this.disposables.push({ dispose: unsubscribe });
+  }
+
+  private postExtendedHistory(): void {
+    if (!this.extendedHistory) return;
+    this.post({ type: 'extendedHistory', ...this.extendedHistory, hasKey: hasHistoryKey() });
+  }
+
+  /** How deep the extended history reaches for a download target, answered after targetInfo. */
+  private async sendExtendedHistory(msg: { reqId: number; provider: string; symbol: string; timeframe: string }): Promise<void> {
+    let info: ExtendedHistoryInfo | null = null;
+    if (msg.provider === EXTENDED_PROVIDER) {
+      try {
+        info = await probeExtendedHistory(msg.symbol, msg.timeframe);
+      } catch (err) {
+        this.deps.output.appendLine(`Extended history unavailable for ${msg.symbol} ${msg.timeframe}: ${errMessage(err)}`);
+      }
+    }
+    this.extendedHistory = { reqId: msg.reqId, info };
+    this.postExtendedHistory();
   }
 
   private post(message: BrowserInMessage): void {
@@ -304,7 +335,11 @@ export class SymbolBrowserPanel {
         await this.sendSyminfo(msg);
         break;
       case 'requestTarget':
+        void this.sendExtendedHistory(msg);
         await this.sendTargetInfo(msg);
+        break;
+      case 'signIn':
+        await vscode.commands.executeCommand('pyneide.signIn');
         break;
       case 'download':
         await this.runDownload(msg);
@@ -515,7 +550,14 @@ export class SymbolBrowserPanel {
         // Notifications and their actions can stay open after the RPC completes.
         this.activeDownloadId = undefined;
       }
-      this.post({ type: 'downloadDone', ohlcvPath: res.ohlcv_path, barsWritten: res.bars_written, symbol: msg.symbol });
+      this.post({
+        type: 'downloadDone',
+        ohlcvPath: res.ohlcv_path,
+        barsWritten: res.bars_written,
+        symbol: msg.symbol,
+        extended: res.extended_history,
+        hasKey: hasHistoryKey(),
+      });
       await this.afterDownload(res, msg.symbol, prefill);
     } catch (err) {
       const kind = err instanceof ProviderServiceError ? err.kind : 'Error';
@@ -715,6 +757,8 @@ export class SymbolBrowserPanel {
   #progress-fill.indeterminate { width: 40% !important; animation: slide 1.2s ease-in-out infinite; }
   @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
   #progress-text { color: var(--vscode-descriptionForeground); min-width: 40px; }
+  #history-row { flex: 1 1 100%; color: var(--vscode-descriptionForeground); user-select: text; }
+  #history-row a { color: var(--vscode-textLink-foreground); }
   #down-msg { flex: 1 1 100%; }
   #down-msg.err { color: var(--vscode-errorForeground, #f48771); }
   #down-msg.ok { color: var(--vscode-charts-green, #89d185); }
@@ -768,6 +812,7 @@ export class SymbolBrowserPanel {
     <div id="progress-track"><div id="progress-fill"></div></div>
     <span id="progress-text"></span>
   </div>
+  <div id="history-row" hidden></div>
   <div id="down-msg"></div>
 </div>
 <script src="${scriptUri}"></script>
