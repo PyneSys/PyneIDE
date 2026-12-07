@@ -63,7 +63,7 @@ test('the probe reads the size and the first bar inside each limit', async () =>
   assert.deepEqual({ ...info }, {
     total: 25000, freeBars: 5000, keyBars: 25000, freeFrom: 1000 + 20000 * 60, keyFrom: 1000,
   });
-  assert.equal(requests[0].url, 'https://ohlcv.pynesys.com/v3/bars/EURUSD/1h.bin');
+  assert.equal(requests[0].url, 'https://ohlcv.pynesys.io/v3/bars/EURUSD/1h.bin');
   assert.deepEqual(requests.map((r) => r.range), ['bytes=0-7', `bytes=${20000 * 48}-${20000 * 48 + 7}`]);
 });
 

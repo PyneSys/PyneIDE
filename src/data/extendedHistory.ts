@@ -53,7 +53,7 @@ export interface ExtendedHistoryResult {
 /** The provider whose downloads the extended history prefills. */
 export const EXTENDED_PROVIDER = 'biquote';
 
-const HISTORY_CDN = 'https://ohlcv.pynesys.com';
+const HISTORY_CDN = 'https://ohlcv.pynesys.io';
 const RECORD_BYTES = 48;
 const PROBE_TTL_MS = 5 * 60 * 1000;
 

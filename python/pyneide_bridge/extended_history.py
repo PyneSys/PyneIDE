@@ -21,7 +21,7 @@ from typing import Any
 
 from pynecore.types.ohlcv import OHLCV
 
-HISTORY_CDN = "https://ohlcv.pynesys.com"
+HISTORY_CDN = "https://ohlcv.pynesys.io"
 EXTENDED_PROVIDER = "biquote"
 
 _RECORD = struct.Struct("<6d")  # open time (Unix s), open, high, low, close, volume
