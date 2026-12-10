@@ -245,10 +245,7 @@ function fillProviders(): void {
 /** The From / To fields of a download, or the history of a live chart. */
 function fillRangeOptions(): void {
   if (liveMode) {
-    fillOptions(fromSel, LIVE_FROM_OPTIONS);
-    setFrom(LIVE_FROM_OPTIONS.some(([value]) => value === liveMode?.from)
-      ? liveMode.from
-      : LIVE_FROM_OPTIONS[0][0]);
+    fillLiveFromOptions(liveMode.from);
   } else {
     fillFromOptions();
     setFrom('continue');
@@ -280,9 +277,37 @@ function fillFromOptions(): void {
   else setFrom(current === EXTENDED ? '365' : 'continue');
 }
 
+/**
+ * The live history choices. With the extended history known, a choice it cannot
+ * fill is disabled: only the smallest one reaching past the available bars stays
+ * (it takes all there is). Those an API key would fill say so. `preferred` is
+ * kept when still allowed, else the largest allowed choice is taken.
+ */
+function fillLiveFromOptions(preferred: string): void {
+  fillOptions(fromSel, LIVE_FROM_OPTIONS);
+  const reach = extended ? (extended.hasKey ? extended.info.keyBars : extended.info.freeBars) : Infinity;
+  const keyReach = extended && !extended.hasKey ? extended.info.keyBars : reach;
+  let previous = 0;
+  let largest = LIVE_FROM_OPTIONS[0][0];
+  const options = Array.from(fromSel.options);
+  for (const option of options) {
+    if (previous >= reach) {
+      option.disabled = true;
+      if (previous < keyReach) option.textContent += ' (PyneSys subscription)';
+    } else {
+      largest = option.value;
+    }
+    previous = -Number(option.value);
+  }
+  const choice = options.find((option) => option.value === preferred);
+  if (!choice) setFrom(LIVE_FROM_OPTIONS[0][0]);
+  else setFrom(choice.disabled ? largest : preferred);
+}
+
 function setExtended(next: { info: ExtendedHistoryInfo; hasKey: boolean } | null): void {
   extended = next;
-  if (!liveMode) fillFromOptions();
+  if (liveMode) fillLiveFromOptions(fromSel.value);
+  else fillFromOptions();
   renderHistoryRow();
 }
 
