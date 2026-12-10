@@ -351,7 +351,11 @@ export type BridgeEvent =
   | RobustnessEvent
   | { e: 'state'; state: 'paused' | 'running' }
   | { e: 'stats'; d: Record<string, number | null> }
-  | { e: 'log'; level: string; message: string }
+  /**
+   * A bridge warning. `source: 'download'` marks the history download's coverage
+   * report (e.g. fewer bars than requested): logged, but the panel stays closed.
+   */
+  | { e: 'log'; level: string; message: string; source?: 'download' }
   /** The script wrote its first output line (a Pine `log.*` line or a `print()`); the line itself arrives on stderr. */
   | { e: 'scriptLog' }
   | ErrorEvent

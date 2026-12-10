@@ -1654,9 +1654,10 @@ export class RunService {
     // script output line (the bridge's scriptLog event: a Pine log.* line or a
     // print()) or bridge warning of a run brings this one up. pynecore's own
     // stderr lines ([BROKER], [SIM], [OHLCV]) do not: a live run writes them
-    // from the start. Once per run only — a per-bar log.info() would otherwise
-    // re-open the panel on every single bar — and preserveFocus so the reveal
-    // never steals the caret from the editor.
+    // from the start. Neither does the history download's coverage warning: a
+    // shorter history than requested is normal. Once per run only — a per-bar
+    // log.info() would otherwise re-open the panel on every single bar — and
+    // preserveFocus so the reveal never steals the caret from the editor.
     let outputRevealed = false;
     const revealOutput = (): void => {
       if (outputRevealed) return;
@@ -1796,7 +1797,7 @@ export class RunService {
             break;
           case 'log':
             this.output.appendLine(`[${event.level}] ${event.message}`);
-            revealOutput();
+            if (event.source !== 'download') revealOutput();
             break;
           case 'scriptLog':
             revealOutput();

@@ -239,7 +239,8 @@ class _DownloadReporter:
                                   "done": elapsed_seconds, "total": reporter.total})
 
             def warning(self, message: str) -> None:
-                emitter.emit({"e": "log", "level": "warning", "message": message})
+                emitter.emit({"e": "log", "level": "warning", "message": message,
+                              "source": "download"})
 
             def retry_wait(self, error: BaseException, delay: float, attempt: int) -> None:
                 reporter.check()
