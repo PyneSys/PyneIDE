@@ -65,6 +65,8 @@ export interface Usage {
 /** A public subscription plan, as `/system/pricing` serves it (the fields the IDE shows). */
 export interface PricingPlan {
   name: string;
+  /** SVG markup supplied by the pricing API. */
+  icon?: string | null;
   priceDisplay: string;
   /** Compiles per UTC day; equals `weeklyLimit` on a weekly limited plan. */
   dailyLimit: number;

@@ -106,6 +106,16 @@ const quotas = (plan: PricingPlan): { count: number; period: 'week' | 'day' }[] 
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
+/** Render the API's monochrome SVG as an image mask, not as executable page markup. */
+function planIcon(icon: PricingPlan['icon']): string {
+  if (!icon) return '';
+  if (!icon.trimStart().startsWith('<svg')) {
+    return `<span aria-hidden="true">${escapeHtml(icon)}</span> `;
+  }
+  const url = `data:image/svg+xml;base64,${Buffer.from(icon, 'utf8').toString('base64')}`;
+  return `<span class="plan-icon" aria-hidden="true" style="mask-image: url('${url}')"></span>`;
+}
+
 export class PineAccessPanel {
   private static current: PineAccessPanel | undefined;
 
@@ -362,7 +372,7 @@ export class PineAccessPanel {
       const name = escapeHtml(plan.name);
       return [
         `<div class="plan${plan.primary ? ' primary' : ''}">`,
-        `<div class="plan-name">${name}${plan.primary ? ' <span class="badge">Recommended</span>' : ''}</div>`,
+        `<div class="plan-name">${planIcon(plan.icon)}${name}${plan.primary ? ' <span class="badge">Recommended</span>' : ''}</div>`,
         `<div class="price">${escapeHtml(plan.priceDisplay)}<span>/month</span></div>`,
         '<ul class="limits">',
         `<li>${compiles(plan.hourlyLimit)} per hour</li>`,
@@ -422,7 +432,7 @@ export class PineAccessPanel {
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline';">
+      content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:;">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   body {
@@ -493,6 +503,11 @@ export class PineAccessPanel {
     background: var(--vscode-badge-background); color: var(--vscode-badge-foreground);
   }
   .plan-name { font-size: 15px; font-weight: 600; }
+  .plan-icon {
+    display: inline-block; width: 20px; height: 20px; margin-right: 6px;
+    vertical-align: -5px; background: currentColor;
+    mask-size: contain; mask-repeat: no-repeat; mask-position: center;
+  }
   .price { font-size: 22px; font-weight: 600; }
   .price span { font-size: 12px; font-weight: 400; color: var(--vscode-descriptionForeground); }
   .limits { margin: 4px 0; padding-left: 16px; }
