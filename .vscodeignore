@@ -17,6 +17,7 @@ CONTRIBUTING.md
 RELEASING.md
 CLA.md
 .gitignore
+.npmrc
 **/*.map
 **/__pycache__/**
 *.vsix

@@ -31,6 +31,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Installs run without the audit (.npmrc), so it is checked here, for the
+      # runtime dependencies only: dev tools never ship in the VSIX, and
+      # vscode-tmgrammar-test needs a glob 7 whose advisory has no compatible fix.
+      - run: npm audit --omit=dev
       - run: npm run check
       - run: npm run build
       - run: npm run test:data-select
