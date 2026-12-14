@@ -20,14 +20,22 @@ import * as vscode from 'vscode';
 
 import type { BarRow, BridgeEvent, StartEvent } from '../run/bridgeClient';
 import type { RunListener } from '../run/runService';
-import { toCandleStyleId, type CandleStyleId } from './candleStyle';
+import {
+  chartHtml,
+  parseLabelLink,
+  toCandleStyleId,
+  toColorSchemeId,
+  toPriceScaleId,
+  type CandleStyleId,
+  type ChartBreakpointTarget,
+  type ChartDebugPosition,
+  type ChartInMessage,
+  type ChartOutMessage,
+  type ColorSchemeId,
+  type PriceScaleId,
+} from '@pynesys/pyne-ui/chart';
 import { isChartablePath, openChartKeys } from './chartKey';
-import { chartHtml } from './chartHtml';
 import { ChartStream } from './chartStream';
-import { parseLabelLink } from './labelLinks';
-import { toColorSchemeId, type ColorSchemeId } from './colorScheme';
-import { toPriceScaleId, type PriceScaleId } from './priceScale';
-import type { ChartDebugPosition, ChartBreakpointTarget, ChartInMessage, ChartOutMessage } from './messages';
 
 /** Chart appearance is a persisted user preference, not per-panel state: every
  * chart in every window follows this one setting. */

@@ -4,8 +4,8 @@ import esbuild from 'esbuild';
 
 const built = await esbuild.build({ stdin: { resolveDir: process.cwd(), loader: 'ts', contents: `
   export { defaultBroker } from './src/data/brokerDefaults';
-  export { DrawingStore, drawDrawings } from './src/chart/webview/drawings';
-  export { labelLinkSpans, parseLabelLink } from './src/chart/labelLinks';
+  export { DrawingStore, drawDrawings } from '@pynesys/pyne-ui/chart/internal';
+  export { labelLinkSpans, parseLabelLink } from '@pynesys/pyne-ui/chart';
 ` }, bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} };
 new Function('module', 'exports', built.outputFiles[0].text)(module, module.exports);

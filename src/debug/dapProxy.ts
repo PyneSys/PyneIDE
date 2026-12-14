@@ -33,7 +33,7 @@ import * as path from 'node:path';
 
 import * as vscode from 'vscode';
 
-import type { ChartDebugPosition } from '../chart/messages';
+import type { ChartDebugPosition } from '@pynesys/pyne-ui/chart';
 import { pureChartBreakpointTimestamps } from './chartBreakpointCondition';
 import { demangleVariables } from './demangle';
 import type { PineSourceMapper } from './sourceMapper';

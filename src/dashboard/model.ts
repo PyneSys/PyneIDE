@@ -63,7 +63,7 @@ import {
   type FibLevel,
   isDrawingColor,
   isDrawingDash,
-} from '../chart/drawingRecord';
+} from '@pynesys/pyne-ui/chart';
 
 /** The extension of a dashboard file: TOML inside, but told apart from a
  * script's own `.toml` by its name, wherever the file lives. */

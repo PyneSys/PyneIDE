@@ -23,9 +23,15 @@ import {
   readColorScheme,
   readPriceScale,
 } from '../chart/chartPanel';
-import { chartHtml } from '../chart/chartHtml';
+import {
+  chartHtml,
+  type ChartCell,
+  type ChartCellAction,
+  type ChartCellScript,
+  type ChartInMessage,
+  type ChartOutMessage,
+} from '@pynesys/pyne-ui/chart';
 import { ChartStream } from '../chart/chartStream';
-import type { ChartCell, ChartCellAction, ChartCellScript, ChartInMessage, ChartOutMessage } from '../chart/messages';
 import type { CompileService } from '../compile/service';
 import { BridgeRun, type BridgeEvent, type DownloadEvent } from '../run/bridgeClient';
 import type { CandleRun, CandleServices } from '../run/candleService';

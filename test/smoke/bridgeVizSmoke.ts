@@ -13,7 +13,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import assert from 'node:assert/strict';
 
-import { calculateEquitySummary } from '../../src/chart/webview/equityCurve';
+import { calculateEquitySummary } from '@pynesys/pyne-ui/chart/internal';
 import { execProcess } from '../../src/env/exec';
 import {
   buildOutputPreview,

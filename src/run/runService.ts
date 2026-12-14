@@ -23,7 +23,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 
 import { canonicalChartKey } from '../chart/chartKey';
-import type { ChartDebugPosition } from '../chart/messages';
+import type { ChartDebugPosition } from '@pynesys/pyne-ui/chart';
 import type { ChartManager } from '../chart/chartPanel';
 import type { LivePickRequest } from '../data/symbolBrowserPanel';
 import type { CompileService } from '../compile/service';

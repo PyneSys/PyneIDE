@@ -16,9 +16,7 @@ import type {
   TickEvent,
   TradeRecord,
 } from '../run/bridgeClient';
-import { upsertLastBar } from './barRows';
-import { foldColorRows, liveTrimCount } from './liveWindow';
-import type { ChartInMessage } from './messages';
+import { foldColorRows, liveTrimCount, upsertLastBar, type ChartInMessage } from '@pynesys/pyne-ui/chart';
 
 export interface ChartSnapshot {
   start: StartEvent;

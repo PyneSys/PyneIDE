@@ -17,7 +17,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import assert from 'node:assert/strict';
 
-import { renderRobustness } from '../../src/chart/webview/robustnessView';
+import { renderRobustness } from '@pynesys/pyne-ui/chart/internal';
 import { execProcess } from '../../src/env/exec';
 import { managedVenvDir, pyneBinPath, venvPythonPath } from '../../src/env/uv';
 import { scaffoldWorkdirWithCli } from '../../src/env/workdir';

@@ -15,10 +15,13 @@ import type {
   DashboardView,
   DashboardViewChart,
 } from '../messages';
-import type { ChartInMessage } from '../../chart/messages';
+import type { ChartInMessage } from '@pynesys/pyne-ui/chart';
 import { moveInLayout, type DropSide, type LayoutNode, type SplitDirection } from '../model';
-import { installTooltips } from '../../webview/tooltip';
+import { installTooltips } from '@pynesys/pyne-ui/tooltip';
+import { installVscodeTheme } from '@pynesys/pyne-ui/theme';
 
+// The tooltips style themselves with PyneUI's theme tokens
+installVscodeTheme();
 installTooltips();
 
 declare function acquireVsCodeApi(): {

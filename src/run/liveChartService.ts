@@ -8,7 +8,7 @@ import * as vscode from 'vscode';
 
 import type { ChartManager } from '../chart/chartPanel';
 import type { LivePickRequest } from '../data/symbolBrowserPanel';
-import { parseTimeframe } from '../data/timeframes';
+import { parseTimeframe } from '@pynesys/pyne-ui/data';
 import type { CandleRun, CandleServices } from './candleService';
 import { LiveDownloadProgress } from './liveDownloadProgress';
 import {

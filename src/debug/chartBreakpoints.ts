@@ -11,7 +11,7 @@ import * as path from 'node:path';
 
 import * as vscode from 'vscode';
 
-import type { ChartBreakpointTarget } from '../chart/messages';
+import type { ChartBreakpointTarget } from '@pynesys/pyne-ui/chart';
 import { canonicalChartKey } from '../chart/chartKey';
 import type { ChartManager } from '../chart/chartPanel';
 import {

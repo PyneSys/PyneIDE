@@ -94,6 +94,12 @@ difference; a clean CI install dies immediately.
 `SETUP_DOWNLOAD_MB` in the same file is hand-measured, not computed — if you
 bump a pin, re-measure it.
 
+The chart lives in [PyneUI](https://github.com/PyneSys/PyneUI), and so do the
+run records the bridge streams to it (`BarRow`, `TradeRecord`, `StartEvent` and
+the rest, re-exported from `src/run/bridgeClient.ts`). A pin bump that changes
+a record therefore needs a PyneUI release first, and the PyneUI dependency
+moves in the same commit as the pin.
+
 Project initialization generates `pine-development`, `pyne-development` and
 `pyneide-workflow` skills from `resources/agent-skills/` into `.agents/skills/`,
 `.claude/skills/` and `.cursor/skills/`. These are internal agent references;

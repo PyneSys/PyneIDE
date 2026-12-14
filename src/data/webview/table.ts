@@ -13,8 +13,11 @@ import {
   recordOffset,
   type OhlcvLayout,
 } from '../ohlcvFormat';
-import { installTooltips } from '../../webview/tooltip';
+import { installTooltips } from '@pynesys/pyne-ui/tooltip';
+import { installVscodeTheme } from '@pynesys/pyne-ui/theme';
 
+// The tooltips style themselves with PyneUI's theme tokens
+installVscodeTheme();
 installTooltips();
 
 const ROW_H = 22;

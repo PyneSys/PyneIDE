@@ -5,7 +5,7 @@
  * `frame` out) as a chart tab's would. The chart's toolbar and Layers menu
  * carry the cell's own controls (`cell` messages of the chart protocol).
  */
-import type { ChartCell, ChartInMessage, ChartOutMessage } from '../chart/messages';
+import type { ChartCell, ChartInMessage, ChartOutMessage } from '@pynesys/pyne-ui/chart';
 import type { DropSide, LayoutNode } from './model';
 
 export type DashboardChartState = ChartCell['state'];

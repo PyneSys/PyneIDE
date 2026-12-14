@@ -15,8 +15,11 @@ import type {
   InputValue,
   PropertyState,
 } from '../inputsMessages';
-import { installTooltips } from '../../webview/tooltip';
+import { installTooltips } from '@pynesys/pyne-ui/tooltip';
+import { installVscodeTheme } from '@pynesys/pyne-ui/theme';
 
+// The tooltips style themselves with PyneUI's theme tokens
+installVscodeTheme();
 installTooltips();
 
 interface VsCodeApi {

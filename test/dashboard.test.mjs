@@ -8,7 +8,7 @@ const bundled = await build({
     contents: [
       "export * from './src/dashboard/model';",
       "export { ChartComposer, SLOT_WAIT_MS, TICK_COALESCE_MS } from './src/dashboard/composer';",
-      "export { chartHtml } from './src/chart/chartHtml';",
+      "export { chartHtml } from '@pynesys/pyne-ui/chart';",
     ].join('\n'),
     resolveDir: process.cwd(),
     loader: 'ts',

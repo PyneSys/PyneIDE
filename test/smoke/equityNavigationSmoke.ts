@@ -5,8 +5,8 @@ import {
   calculateEquitySummary,
   equityPointAtX,
   formatAxis,
-} from '../../src/chart/webview/equityCurve';
-import { tradeAtTimestamp } from '../../src/chart/webview/tradeNavigation';
+  tradeAtTimestamp,
+} from '@pynesys/pyne-ui/chart/internal';
 
 // The x axis runs by bar: the 800-unit gap before the last point (a weekend)
 // takes no more width than the 100-unit step before it.

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import esbuild from 'esbuild';
 
-const built = await esbuild.build({ entryPoints: ['src/chart/webview/plotStyles.ts'],
+const built = await esbuild.build({ stdin: { resolveDir: process.cwd(), contents:
+  "export { drawAreas, drawFills, drawSteplines } from '@pynesys/pyne-ui/chart/internal';" },
   bundle: true, platform: 'node', format: 'cjs', write: false });
 const module = { exports: {} };
 new Function('module', 'exports', built.outputFiles[0].text)(module, module.exports);

@@ -34,11 +34,7 @@ export function liveProviderString(
   return broker ? `${provider}:${broker}:${symbol}@${timeframe}` : `${provider}:${symbol}@${timeframe}`;
 }
 
-/** The timeframe of a provider string (after its last `@`), or undefined. */
-export function providerTimeframe(provider: string): string | undefined {
-  const at = provider.lastIndexOf('@');
-  return at >= 0 && at < provider.length - 1 ? provider.slice(at + 1) : undefined;
-}
+export { providerTimeframe } from '@pynesys/pyne-ui/data';
 
 /** The provider string without its timeframe (`ccxt:BINANCE:BTC/USDT`). */
 export function providerSymbol(provider: string): string {

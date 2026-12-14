@@ -10,7 +10,7 @@
  * is dropped.
  */
 import { defaultBroker } from '../brokerDefaults';
-import { TIMEFRAMES } from '../timeframes';
+import { TIMEFRAMES } from '@pynesys/pyne-ui/data';
 import type { ExtendedHistoryInfo, ExtendedHistoryResult } from '../extendedHistory';
 import type {
   BrokerInfo,
@@ -23,8 +23,11 @@ import type {
   BrowserOutMessage,
   LiveModeInfo,
 } from '../symbolBrowserMessages';
-import { installTooltips } from '../../webview/tooltip';
+import { installTooltips } from '@pynesys/pyne-ui/tooltip';
+import { installVscodeTheme } from '@pynesys/pyne-ui/theme';
 
+// The tooltips style themselves with PyneUI's theme tokens
+installVscodeTheme();
 installTooltips();
 
 const ROW_H = 22;

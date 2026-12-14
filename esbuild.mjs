@@ -77,6 +77,17 @@ function copyPyright() {
   console.log(`esbuild: bundled pyright ${version} into dist/pyright`);
 }
 
+/**
+ * The chart page comes built from PyneUI (klinecharts inlined); the chart panel
+ * and the dashboard load it from dist like the bundles built here.
+ */
+function copyChartPage() {
+  const require = createRequire(import.meta.url);
+  const page = require.resolve('@pynesys/pyne-ui/chart/chart.js');
+  fs.mkdirSync(path.resolve('dist'), { recursive: true });
+  fs.copyFileSync(page, path.resolve('dist/chart-webview.js'));
+}
+
 const watchMarkerPlugin = {
   name: 'watch-marker',
   setup(build) {
@@ -217,17 +228,7 @@ if (smoke) {
     plugins: watch ? [watchMarkerPlugin] : [],
   });
 
-  // Chart webview bundle: browser code (klinecharts inlined), no vscode API.
-  const webviewCtx = await esbuild.context({
-    ...common,
-    entryPoints: ['src/chart/webview/main.ts'],
-    outfile: 'dist/chart-webview.js',
-    format: 'iife',
-    platform: 'browser',
-    target: 'es2020',
-    minify: !watch,
-    plugins: watch ? [watchMarkerPlugin] : [],
-  });
+  copyChartPage();
 
   // OHLCV table webview bundle: browser code, no vscode API.
   const tableCtx = await esbuild.context({
@@ -308,7 +309,6 @@ if (smoke) {
   if (watch) {
     await ctx.watch();
     await dashboardCtx.watch();
-    await webviewCtx.watch();
     await tableCtx.watch();
     await inputsCtx.watch();
     await symbolBrowserCtx.watch();
@@ -319,14 +319,12 @@ if (smoke) {
     await ctx.rebuild();
     await dashboardCtx.rebuild();
     await dashboardCtx.dispose();
-    await webviewCtx.rebuild();
     await tableCtx.rebuild();
     await inputsCtx.rebuild();
     await symbolBrowserCtx.rebuild();
     await symbolMapCtx.rebuild();
     await pluginsCtx.rebuild();
     await ctx.dispose();
-    await webviewCtx.dispose();
     await tableCtx.dispose();
     await inputsCtx.dispose();
     await symbolBrowserCtx.dispose();

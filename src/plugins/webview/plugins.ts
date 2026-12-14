@@ -8,8 +8,11 @@ import type { PluginDetail } from '../catalog';
 import { docstringParagraphs } from '../docstring';
 import type { PluginsInMessage, PluginsOutMessage } from '../messages';
 import type { PluginRow, PluginsModel } from '../service';
-import { installTooltips } from '../../webview/tooltip';
+import { installTooltips } from '@pynesys/pyne-ui/tooltip';
+import { installVscodeTheme } from '@pynesys/pyne-ui/theme';
 
+// The tooltips style themselves with PyneUI's theme tokens
+installVscodeTheme();
 installTooltips();
 
 interface VsCodeApi {
