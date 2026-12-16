@@ -78,3 +78,9 @@ jobs:
       - run: npm run test:env
         env:
           PYNEIDE_TEST_CORE: ${{ matrix.core }}
+          PYNEIDE_SMOKE_PYTHON_FILE: smoke-python.txt
+      # request.security runs in child processes, whose start differs per
+      # platform (spawn on Windows); the latest Core covers the IDE side.
+      - if: matrix.core == 'latest'
+        shell: bash
+        run: npm run test:bridge-security -- "$(cat smoke-python.txt)"

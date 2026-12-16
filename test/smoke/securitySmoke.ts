@@ -37,6 +37,8 @@ const HOUR = 3600;
 /** A Monday 00:00:00 UTC — keeps hourly bars inside 24/7 sessions cleanly. */
 const START_TS = 1704067200; // 2024-01-01 00:00:00 UTC
 const BAR_COUNT = 240;
+/** Generous for 240 bars, even on a cold Windows runner. */
+const RUN_TIMEOUT_MS = 180_000;
 
 /**
  * The demo script exercises three requirement buckets:
@@ -202,6 +204,7 @@ function inspectSecurity(
 
 interface Collected {
   events: BridgeEvent[];
+  logs: string[];
   exitCode: number | null;
 }
 
@@ -214,6 +217,7 @@ function runBridge(
   security?: string[]
 ): Promise<Collected> {
   const events: BridgeEvent[] = [];
+  const logs: string[] = [];
   const run = BridgeRun.start({
     pythonBin,
     bridgeRoot,
@@ -223,9 +227,27 @@ function runBridge(
     security,
     batchSize: 50,
     onEvent: (ev) => events.push(ev),
-    onLog: (line) => log(`[bridge] ${line}`),
+    onLog: (line) => {
+      logs.push(line);
+      log(`[bridge] ${line}`);
+    },
   });
-  return run.exited.then((exitCode) => ({ events, exitCode }));
+  // A hung run must fail the smoke instead of holding the CI job: on Windows
+  // the security processes once never started while the bridge read stdin.
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    run.kill();
+  }, RUN_TIMEOUT_MS);
+  return run.exited.then((exitCode) => {
+    clearTimeout(timer);
+    if (timedOut) {
+      const bars = events.filter((ev) => ev.e === 'progress').pop();
+      fail(`bridge run ${script} on ${data} did not finish within ${RUN_TIMEOUT_MS / 1000}s ` +
+        `(last progress: ${JSON.stringify(bars ?? null)})`);
+    }
+    return { events, logs, exitCode };
+  });
 }
 
 async function main(): Promise<void> {
@@ -334,9 +356,13 @@ async function main(): Promise<void> {
   const dRun = await runBridge(pythonBin, bridgeRoot, ws.workdir, 'security_demo', chartStem);
   const dErr = dRun.events.find((e) => e.e === 'error');
   if (!dErr || dErr.e !== 'error') fail('(d) expected an error event for the missing mapped file');
-  if (!/symbol_map\.toml/.test(dErr.message) || !/NOPE/.test(dErr.message)) {
-    fail(`(d) unexpected error message: ${dErr.message}`);
-  }
+  // PyneCore 6.14+ reports the missing-data code as the error and the
+  // mapped-but-missing file as a warning beside it; older releases put the map
+  // into the error message itself.
+  const mapHint = [dErr.message, ...dRun.logs].some(
+    (text) => /symbol_map\.toml/.test(text) && /NOPE/.test(text)
+  );
+  if (!mapHint) fail(`(d) no mapped-but-missing hint; error was: ${dErr.message}`);
   const dEnd = dRun.events.find((e) => e.e === 'end');
   if (dEnd && dEnd.e === 'end' && dEnd.bars > 0) fail('(d) run should not have completed bars');
   log('(d) missing-mapping error OK');
@@ -374,7 +400,9 @@ async function main(): Promise<void> {
     dataStem: minuteStem, chartKey: dailyScript,
   };
   const missing = await runBridge(pythonBin, bridgeRoot, ws.workdir, 'daily_security', minuteStem);
-  assert.ok(missing.events.some(e => e.e === 'error' && /No OHLCV data found/.test(e.message)));
+  // R0026 is PyneCore 6.14+'s coded missing-data error; older releases only had the message.
+  assert.ok(missing.events.some(e => e.e === 'error'
+    && (e.code === 'R0026' || /No OHLCV data found/.test(e.message))));
   const resolved = await service.resolveSecurityData(opts);
   assert.deepEqual(resolved, {
     security: [`BATS:NVDA:1D=${dailyStem}`], cancelled: false, unsupported: false,

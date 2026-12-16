@@ -795,6 +795,10 @@ async function main(): Promise<void> {
   if (pythonBin !== venvPythonPath(managedVenvDir(environmentDir))) {
     throw new Error('Unexpected python path for managed venv');
   }
+  // Later CI steps (the bridge security smoke) run on this same clean install.
+  if (process.env.PYNEIDE_SMOKE_PYTHON_FILE) {
+    fs.writeFileSync(process.env.PYNEIDE_SMOKE_PYTHON_FILE, pythonBin);
+  }
 
   // The Biquote plugin comes with every environment whose Core supports it.
   const biquote = await execChecked(pythonBin, ['-I', '-c',

@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-16
+
+### Changed
+
+- For Biquote, the live Symbol Browser's History choices follow the extended history available
+  for the selected symbol and timeframe: choices that cannot be filled are disabled, and those a
+  PyneSys API key would fill are labeled "(PyneSys subscription)". A remembered choice that is no
+  longer available falls back to the largest available one.
+- The plans in the "Pine Script in PyneIDE" panel show their icons.
+
+### Fixed
+
+- On Windows, running a script that uses `request.security()` no longer hangs with an empty
+  chart: the processes that compute the other symbols and timeframes now start, instead of
+  waiting until the run is stopped.
+- A live run whose history download returns fewer bars than requested no longer opens the
+  PyneIDE Run output panel. The shortfall is still logged there.
+
 ## [1.1.0] - 2026-12-07
 
 ### Added

@@ -28,6 +28,25 @@ def _hijack_stdout():
     return proto
 
 
+def _detach_stdin() -> None:
+    """Read the IDE's commands from a private copy of fd 0 and point fd 0 at NUL.
+
+    On Windows a ``spawn`` child cannot finish starting while another thread of
+    its parent sits in a synchronous read on the parent's piped standard input:
+    the child waits until a line arrives. The command readers block there for a
+    whole run, so ``request.security`` processes never started and the run
+    produced no bar. The readers keep the same pipe through the copy; the
+    standard input every child process sees is NUL.
+    """
+    if sys.stdin is None:
+        return
+    fd = os.dup(0)
+    nul = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(nul, 0)
+    os.close(nul)
+    sys.stdin = open(fd, "r", encoding="utf-8", errors="replace", closefd=True)
+
+
 class _ScriptLogSignal(logging.Filter):
     """Announce the run's first script output line with one ``scriptLog`` event.
 
@@ -98,6 +117,7 @@ def _enable_extended_history() -> None:
 
 def main() -> int:
     proto_stream = _hijack_stdout()
+    _detach_stdin()
 
     from . import PROTOCOL_VERSION
     from . import control as control_module
