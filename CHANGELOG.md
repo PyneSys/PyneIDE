@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.1.1] - 2026-12-16
+## [1.1.2] - 2026-12-16
 
 ### Changed
 
@@ -24,6 +24,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waiting until the run is stopped.
 - A live run whose history download returns fewer bars than requested no longer opens the
   PyneIDE Run output panel. The shortfall is still logged there.
+
+### Security
+
+- Updated the bundled `semver` to 7.8.6, which fixes a regular expression denial of service in
+  version range parsing (GHSA-rfgr-cjwv-66j6).
 
 ## [1.1.0] - 2026-12-07
 
