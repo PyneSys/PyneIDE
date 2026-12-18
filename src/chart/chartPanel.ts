@@ -33,9 +33,10 @@ import {
   type ChartOutMessage,
   type ColorSchemeId,
   type PriceScaleId,
+  ChartStream,
+  isChartEvent,
 } from '@pynesys/pyne-ui/chart';
 import { isChartablePath, openChartKeys } from './chartKey';
-import { ChartStream } from './chartStream';
 
 /** Chart appearance is a persisted user preference, not per-panel state: every
  * chart in every window follows this one setting. */
@@ -176,6 +177,7 @@ export class ChartPanel {
       for (const message of this.stream.apply(start)) this.post(message);
       return;
     }
+    if (!isChartEvent(event)) return;
     for (const message of this.stream.apply(event)) this.post(message);
   }
 

@@ -30,15 +30,16 @@ import {
   type ChartCellScript,
   type ChartInMessage,
   type ChartOutMessage,
+  ChartStream,
+  isChartEvent,
 } from '@pynesys/pyne-ui/chart';
-import { ChartStream } from '../chart/chartStream';
 import type { CompileService } from '../compile/service';
 import { BridgeRun, type BridgeEvent, type DownloadEvent } from '../run/bridgeClient';
 import type { CandleRun, CandleServices } from '../run/candleService';
 import { askTimeframe, offerLiveCoreUpdate, LIVE_UNSUPPORTED, type LiveChartEnv, type PickLiveTarget } from '../run/liveChartService';
 import { providerSymbol, providerTimeframe, withTimeframe } from '../run/liveTarget';
 import type { ProviderHubs } from '../run/providerHub';
-import { ChartComposer } from './composer';
+import { ChartComposer } from '@pynesys/pyne-ui/dashboard';
 import type {
   DashboardChartState,
   DashboardInMessage,
@@ -838,7 +839,7 @@ class DashboardSession {
         if (this.chartWindows.get(msg.key) !== page.window) break;
         this.charts.get(msg.key)?.onFrameMessage(msg.message);
         break;
-      case 'openText':
+      case 'errorAction':
         await this.openText();
         break;
       case 'addChart':
@@ -1026,6 +1027,7 @@ class ChartRun {
       addScriptBlocked: indicatorBlocked && strategyBlocked ? 'This chart runs as many scripts as it can.' : undefined,
       addChartBlocked: this.session.addChartBlocked(),
       movable: this.session.chartMovable(this.key),
+      windows: true,
       drawings: {
         symbol: providerSymbol(this.config.provider),
         timeframe: providerTimeframe(this.config.provider) ?? '',
@@ -1215,7 +1217,7 @@ class ChartRun {
             if (event.traceback) output.appendLine(event.traceback);
             break;
         }
-        composer.base(event);
+        if (isChartEvent(event)) composer.base(event);
         if (event.e === 'live' || (event.e === 'bars' && composer.isLive() && this.state !== 'live' &&
           this.state !== 'reconnecting')) {
           if (composer.isLive()) this.setState('live');
@@ -1254,7 +1256,7 @@ class ChartRun {
   ): Promise<void> {
     const fail = (message: string): void => {
       this.deps.output.appendLine(`[${this.key}/${script.id}] ${message}`);
-      composer.slot(script.id, { e: 'error', message, kind: 'DashboardScript', traceback: '' });
+      composer.slot(script.id, { e: 'error', message });
       this.setScript(script.id, 'error', message);
     };
     let scriptPath = path.resolve(env.workdir, script.path);
@@ -1310,7 +1312,7 @@ class ChartRun {
         } else if (event.e === 'live') {
           this.setScript(script.id, 'running');
         }
-        composer.slot(script.id, event);
+        if (isChartEvent(event)) composer.slot(script.id, event);
         if (composer.isLive() && this.state === 'loading') this.setState('live');
       },
       onLog: (line) => this.deps.output.appendLine(`[${this.key}/${script.id}] ${line}`),
@@ -1367,77 +1369,10 @@ function dashboardHtml(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <style>
   html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
-  body {
-    display: flex; flex-direction: column; font-family: var(--vscode-font-family);
-    font-size: 12px; color: var(--vscode-foreground); background: var(--vscode-editor-background);
-  }
-  button { font: inherit; color: inherit; }
-  button:disabled { opacity: 0.4; cursor: default; }
-  .primary {
-    height: 28px; padding: 0 14px; border: 0; border-radius: 4px; cursor: pointer;
-    background: var(--vscode-button-background, #0e639c); color: var(--vscode-button-foreground, #fff);
-  }
-  .primary:hover { background: var(--vscode-button-hoverBackground, #1177bb); }
-  #dash-area { position: relative; flex: 1; min-height: 0; }
-  .cell {
-    position: absolute; display: flex; flex-direction: column; overflow: hidden;
-    border: 1px solid var(--vscode-panel-border, #444); box-sizing: border-box;
-  }
-  .cell-frame { flex: 1; min-height: 0; width: 100%; border: 0; display: block; }
-  /* Below the chart's 36px toolbar */
-  .cell-overlay {
-    position: absolute; inset: 36px 0 0 0; display: flex; flex-direction: column; gap: 12px;
-    align-items: center; justify-content: center; padding: 20px; text-align: center;
-    background: var(--vscode-editor-background);
-  }
-  .cell-overlay[hidden] { display: none; }
-  .overlay-message { max-width: 520px; white-space: pre-wrap; color: var(--vscode-errorForeground, #f14c4c); }
-  .splitter { position: absolute; z-index: 2; }
-  .splitter.horizontal { cursor: col-resize; }
-  .splitter.vertical { cursor: row-resize; }
-  .splitter:hover, body.dragging .splitter { background: var(--vscode-sash-hoverBorder, #007fd4); }
-  body.dragging .cell-frame { pointer-events: none; }
-  /* A chart dragged by its grip, and where it would land */
-  body.moving-chart { cursor: grabbing; }
-  .cell.moving { opacity: 0.55; }
-  .drop-indicator {
-    position: absolute; z-index: 3; pointer-events: none; box-sizing: border-box;
-    background: var(--vscode-editorGroup-dropBackground, rgba(83, 89, 93, 0.5));
-    border: 1px solid var(--vscode-focusBorder, #007fd4);
-    transition: left 80ms ease-out, top 80ms ease-out, width 80ms ease-out, height 80ms ease-out;
-  }
-  .drop-indicator[hidden] { display: none; }
-  @media (prefers-reduced-motion: reduce) { .drop-indicator { transition: none; } }
-  /* A maximized chart fills the area; the others keep their size behind it */
-  .cell.behind { visibility: hidden; }
-  body.has-maximized .splitter { display: none; }
-  body.drag-x { cursor: col-resize; }
-  body.drag-y { cursor: row-resize; }
-  .placeholder {
-    position: absolute; inset: 0; display: flex; flex-direction: column; gap: 14px;
-    align-items: center; justify-content: center; text-align: center; padding: 24px;
-  }
-  .placeholder[hidden] { display: none; }
-  .placeholder h2 { margin: 0; font-size: 16px; font-weight: 600; }
-  .placeholder p { margin: 0; max-width: 460px; color: var(--vscode-descriptionForeground); line-height: 1.5; }
-  .error-message {
-    max-width: 90%; overflow: auto; text-align: left; white-space: pre;
-    color: var(--vscode-errorForeground, #f14c4c); font-family: var(--vscode-editor-font-family);
-  }
+  body { background: var(--vscode-editor-background); }
 </style>
 </head>
 <body>
-<div id="dash-area">
-  <div id="dash-empty" class="placeholder" hidden>
-    <button id="dash-empty-add" class="primary">Add chart</button>
-    <p>Pick a live symbol to start.</p>
-  </div>
-  <div id="dash-error" class="placeholder" hidden>
-    <h2>This file is not a valid dashboard</h2>
-    <div class="error-message"></div>
-    <button id="dash-error-open" class="primary">Open as text</button>
-  </div>
-</div>
 <script id="chart-frame-html" type="application/json">${frameJson}</script>
 <script id="dash-window-state" type="application/json">${stateJson}</script>
 <script src="${scriptUri}"></script>
