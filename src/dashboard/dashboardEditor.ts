@@ -1291,6 +1291,8 @@ class ChartRun {
         provider: this.config.provider,
         from,
         historyTrades: script.tradeOnHistory ?? true,
+        // The dashboard's values go over the script's own declarations, never its `.toml`
+        noScriptToml: true,
         outputLimitMB: vscode.workspace.getConfiguration('pyneide.live').get<number>('outputLimitMB', 256),
       },
       inputs: script.inputs,

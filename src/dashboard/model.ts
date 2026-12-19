@@ -116,9 +116,11 @@ export interface DashboardScript {
   id: string;
   /** The script, relative to the workdir (`scripts/ema.py`, `scripts/x.pine`). */
   path: string;
-  /** Input values by `main()` parameter name, over the script's own `.toml`. */
+  /** Input values by `main()` parameter name, over the script's own
+   * declarations; the script's `.toml` plays no part. */
   inputs?: Record<string, unknown>;
-  /** Script settings (decorator arguments), over the script's own `.toml`. */
+  /** Script settings (decorator arguments), over the script's own
+   * declarations; the script's `.toml` plays no part. */
   settings?: Record<string, unknown>;
   /** A strategy also trades on the history (and carries that position live). */
   tradeOnHistory?: boolean;

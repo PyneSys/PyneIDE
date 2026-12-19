@@ -162,12 +162,20 @@ export interface BridgeRunOptions {
    * plot CSV and viz NDJSON stop growing at this size (0: no limit). Data only,
    * no trading.
    */
-  live?: { provider: string; from?: string; historyTrades?: boolean; outputLimitMB?: number };
+  live?: {
+    provider: string;
+    from?: string;
+    historyTrades?: boolean;
+    outputLimitMB?: number;
+    /** The script runs on its own declarations and `inputs`/`settings` only:
+     * its `.toml` is neither read nor written (a dashboard's scripts). */
+    noScriptToml?: boolean;
+  };
   /** With `live`: input values keyed by the `main()` parameter name, over the
-   * script's `.toml` for this run only. */
+   * script's `.toml` (or its declarations, with `noScriptToml`) for this run only. */
   inputs?: Record<string, unknown>;
   /** With `live`: script settings (decorator arguments), over the script's
-   * `.toml` for this run only. */
+   * `.toml` (or its declarations, with `noScriptToml`) for this run only. */
   settings?: Record<string, unknown>;
   /** With `live`: the output directory, relative to the workdir (default `output`). */
   outputDir?: string;
@@ -206,6 +214,7 @@ export class BridgeRun {
       args.push('--live', opts.live.provider);
       if (opts.live.from !== undefined) args.push('--live-from', opts.live.from);
       if (opts.live.historyTrades) args.push('--history-trades');
+      if (opts.live.noScriptToml) args.push('--no-script-toml');
       if (opts.live.outputLimitMB !== undefined) {
         args.push('--live-output-limit', String(opts.live.outputLimitMB));
       }

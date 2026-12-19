@@ -33,7 +33,9 @@ Events on top of a backtest's stream:
   ``market_closed``, ``stopped``).
 
 ``--inputs`` / ``--settings`` override the script's ``.toml`` for this run only
-(a dashboard runs one script with different inputs side by side), and
+(a dashboard runs one script with different inputs side by side);
+``--no-script-toml`` leaves the ``.toml`` out, so they override the script's own
+declarations (a dashboard's values never depend on the ``.toml``), and
 ``--output-dir`` / ``--output-name`` place the output files elsewhere than
 ``workdir/output/<script stem>``.
 
@@ -51,6 +53,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import contextmanager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -297,6 +300,42 @@ _BACKTEST_ONLY = (
 )
 
 
+@contextmanager
+def _without_script_toml(script: Path) -> Iterator[None]:
+    """Let the ``ScriptRunner`` built inside import ``script`` on its own
+    declarations: its ``.toml`` is neither read nor written, and the run's
+    ``inputs``/``settings`` go over the declarations.
+
+    pynecore leaves out the ``.toml`` of a script it has a resolved configuration
+    for (that is how it configures a security replica); an empty one keeps the
+    declarations. The security replicas then get the values this import resolved.
+    A script imported from another file than ``script`` would not match the
+    configuration and would read its ``.toml``, so that is an error.
+    """
+    from pynecore.core import script_runner as runner_module
+    from pynecore.core.script import ScriptConfig
+
+    original = runner_module.import_script
+    resolved = str(script.resolve())
+    configs = {resolved: ScriptConfig(inputs={}, settings={})}
+
+    def import_script(script_path: Path, **kwargs: Any) -> Any:
+        if kwargs.get("resolved_configs") is None:
+            kwargs["resolved_configs"] = configs
+        module = original(script_path, **kwargs)
+        imported = str(Path(module.__file__).resolve())
+        if imported != resolved:
+            raise RuntimeError(f"{script} was imported from {imported}, so its .toml "
+                               f"could not be left out")
+        return module
+
+    runner_module.import_script = import_script
+    try:
+        yield
+    finally:
+        runner_module.import_script = original
+
+
 def run_live(args: Any, emitter: Emitter, control: Control) -> int:
     """Run the script on a provider's history, then on its live feed. With
     ``--data-only`` the chart has no script: the run streams the candles only
@@ -317,13 +356,15 @@ def run_live(args: Any, emitter: Emitter, control: Control) -> int:
     data_only = bool(getattr(args, "data_only", False))
     inputs_arg = getattr(args, "inputs", None)
     settings_arg = getattr(args, "settings", None)
+    no_script_toml = bool(getattr(args, "no_script_toml", False))
     output_dir_arg = getattr(args, "output_dir", None)
     output_name = getattr(args, "output_name", None)
     if data_only and (args.history_trades or args.live_output_limit is not None
-                      or inputs_arg is not None or settings_arg is not None
+                      or inputs_arg is not None or settings_arg is not None or no_script_toml
                       or output_dir_arg is not None or output_name is not None):
         raise ValueError("--history-trades, --live-output-limit, --inputs, --settings, "
-                         "--output-dir and --output-name need a script, not --data-only")
+                         "--no-script-toml, --output-dir and --output-name need a script, "
+                         "not --data-only")
     inputs = _json_object(inputs_arg, "--inputs")
     settings = _json_object(settings_arg, "--settings")
     if output_name is not None and (not output_name.strip()
@@ -391,24 +432,25 @@ def run_live(args: Any, emitter: Emitter, control: Control) -> int:
     size = len(window)
     last_bar_time = window[-1].timestamp if window else None
 
-    runner = ScriptRunner(
-        script, iter(window), syminfo,
-        # The live run's bar count is open-ended, as in ``pyne run --live``
-        last_bar_index=-1,
-        last_bar_time=last_bar_time,
-        live=True,
-        live_history_trades=bool(args.history_trades),
-        history_as_of=history.as_of_ts,
-        plot_path=plot_path, strat_path=strat_path, trade_path=trade_path,
-        viz_path=viz_path,
-        chart_provider_name=history.parsed_string.provider,
-        chart_provider_instance=history.provider_instance,
-        # The security contexts download their history from the chart's start
-        time_from=datetime.fromtimestamp(time_from_ts / 1000, UTC),
-        config_dir=workdir / "config",
-        inputs=inputs,
-        settings=settings,
-    )
+    with _without_script_toml(script) if no_script_toml else nullcontext():
+        runner = ScriptRunner(
+            script, iter(window), syminfo,
+            # The live run's bar count is open-ended, as in ``pyne run --live``
+            last_bar_index=-1,
+            last_bar_time=last_bar_time,
+            live=True,
+            live_history_trades=bool(args.history_trades),
+            history_as_of=history.as_of_ts,
+            plot_path=plot_path, strat_path=strat_path, trade_path=trade_path,
+            viz_path=viz_path,
+            chart_provider_name=history.parsed_string.provider,
+            chart_provider_instance=history.provider_instance,
+            # The security contexts download their history from the chart's start
+            time_from=datetime.fromtimestamp(time_from_ts / 1000, UTC),
+            config_dir=workdir / "config",
+            inputs=inputs,
+            settings=settings,
+        )
     output_cap: OutputCap | None = None
     if viz_path is not None:
         runner.viz_writer = backtest._make_viz_writer(viz_path, args.live, runner)

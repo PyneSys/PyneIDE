@@ -57,6 +57,25 @@ def main(offset=input.float(0.0, "Offset")):
     plot(close + offset, "shifted")
 '''
 
+LIFTED_SCRIPT = '''"""@pyne"""
+from pynecore.lib import script, plot, close, input
+
+
+@script.indicator("Live lifted", overlay=True)
+def main(offset=input.float(0.0, "Offset"), lift=input.float(0.0, "Lift")):
+    plot(close + offset + lift, "lifted")
+'''
+
+#: The script's settings file sets both inputs away from their declarations
+LIFTED_TOML = '''[script]
+
+[inputs.offset]
+value = 500.0
+
+[inputs.lift]
+value = 50.0
+'''
+
 MINUTE = 60_000
 
 
@@ -192,6 +211,49 @@ class LiveSmoke(unittest.TestCase):
         plots = [row[6][0] for ev in events if ev['e'] == 'bars' for row in ev['d']]
         closes = [row[4] for ev in events if ev['e'] == 'bars' for row in ev['d']]
         self.assertEqual(plots, [c + 1000 for c in closes])
+
+    def test_no_script_toml_runs_on_the_declarations(self):
+        """With --no-script-toml the script's .toml is neither read nor written:
+        an input --inputs leaves alone keeps the script's declared default, while
+        a run without the flag still takes the .toml's value"""
+        def plotted(workdir, *flags):
+            proc = subprocess.Popen(
+                [sys.executable, '-m', 'pyneide_bridge', '--workdir', str(workdir),
+                 '--script', 'lifted', '--live', 'replay:TEST@1', '--live-from', '-3',
+                 '--inputs', '{"lift": 7}', *flags],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env={**os.environ, 'PYTHONPATH': str(bridge_root),
+                     'PYNE_SAVE_SCRIPT_TOML': '0'},
+                text=True)
+            events = []
+            try:
+                for line in proc.stdout:
+                    events.append(json.loads(line))
+                    if events[-1]['e'] in ('live', 'error'):
+                        break
+                proc.stdin.write('{"cmd": "cancel"}\n')
+                proc.stdin.flush()
+                events.extend(json.loads(line) for line in proc.stdout)
+                self.assertEqual(proc.wait(timeout=30), 0, events)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                proc.stdin.close()
+                proc.stdout.close()
+            self.assertNotIn('error', [ev['e'] for ev in events], events)
+            rows = [row for ev in events if ev['e'] == 'bars' for row in ev['d']]
+            self.assertTrue(rows)
+            return [row[6][0] - row[4] for row in rows]
+
+        with tempfile.TemporaryDirectory(prefix='pyneide-live-') as temp:
+            workdir, _ = make_workdir(Path(temp), [])
+            (workdir / 'scripts' / 'lifted.py').write_text(LIFTED_SCRIPT, encoding='utf-8')
+            toml = workdir / 'scripts' / 'lifted.toml'
+            toml.write_text(LIFTED_TOML, encoding='utf-8')
+
+            self.assertEqual(set(plotted(workdir, '--no-script-toml')), {7.0})
+            self.assertEqual(set(plotted(workdir)), {507.0})
+            self.assertEqual(toml.read_text(encoding='utf-8'), LIFTED_TOML)
 
     def test_inputs_must_be_a_json_object(self):
         with tempfile.TemporaryDirectory(prefix='pyneide-live-') as temp:

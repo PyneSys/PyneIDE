@@ -167,10 +167,10 @@ export class InputsViewManager {
 
   /**
    * Open the input form of one script entry of a dashboard: the fields come
-   * from the script, the values from the script's `.toml` with the dashboard's
-   * overrides over them, and a save hands back only the values that differ
-   * from the script's own (they go into the dashboard file, the `.toml` is
-   * left alone). One form per entry (`key`).
+   * from the script, the values are the dashboard's over the script's own
+   * declarations (the script's `.toml` plays no part), and a save hands back
+   * only the values that differ from the declarations (they go into the
+   * dashboard file, the `.toml` is left alone). One form per entry (`key`).
    */
   async openDashboardEntry(request: {
     scriptUri: vscode.Uri;
@@ -211,18 +211,22 @@ export class InputsViewManager {
       );
       return;
     }
-    // The script's own values: a dashboard value equal to one is no override
-    const own = { ...inspect.values };
+    // The script's own declarations, never its `.toml`: a dashboard value equal
+    // to one is no override
+    const own: Record<string, InputValue> = {};
+    for (const spec of inspect.inputs) {
+      if (spec.defval !== null && spec.defval !== undefined) own[spec.name] = spec.defval;
+    }
     const ownProperties: Record<string, InputValue | null> = {};
-    for (const [name, state] of Object.entries(inspect.properties ?? {})) ownProperties[name] = state.value;
-    const values = { ...inspect.values };
+    for (const [name, state] of Object.entries(inspect.properties ?? {})) ownProperties[name] = state.default;
+    const values = { ...own };
     for (const [name, value] of Object.entries(request.inputs)) {
       if (isInputValue(value)) values[name] = value;
     }
     const properties = inspect.properties
       ? Object.fromEntries(Object.entries(inspect.properties).map(([name, state]) => {
           const value = request.settings[name];
-          return [name, isInputValue(value) ? { ...state, value } : { ...state }];
+          return [name, { ...state, value: isInputValue(value) ? value : state.default }];
         }))
       : null;
 
