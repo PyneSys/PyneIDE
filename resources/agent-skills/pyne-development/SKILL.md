@@ -33,8 +33,9 @@ to the task.
 
 ## Pyne basics
 
-- Pyne is Python syntax with bar execution and state transformations. Put `@pyne` in the
-  initial module docstring so the runtime recognizes it.
+- Pyne is Python syntax with bar execution and state transformations. Put `@pyne edge` in the
+  initial module docstring so the runtime recognizes it; drop `edge` only when the code needs
+  Python beyond the Pine-compatible subset.
 - A runnable indicator or strategy has a decorated `main()` using `@script.indicator`
   or `@script.strategy`. Configure inputs as `input.*` defaults on its parameters. A library has
   `@script.library` decorator.
@@ -52,13 +53,16 @@ to the task.
   Preserve inputs in the sibling `.toml` settings file when changing configuration.
 - `@pyne edge` restricts the source to a Pine-compatible Python subset; retain that profile
   for compiled Pine code and check the IDE diagnostics before adding Python-only constructs.
-- Libraries use `@pyne lib`, explicit `__all__` exports and the project's versioned
-  `scripts/lib/<publisher>/<library>/v<N>.py` layout. Read the local library reference for imports.
+- Libraries declare `@script.library("Name")` on `main()` and define each exported function inside
+  it with `@export` (`pynecore.core.pine_export`), listed in `__all__` and stood in for by a
+  module-level `name = Exported()`. They live in the project's versioned
+  `scripts/lib/<publisher>/<library>/v<N>.py` layout. `@pyne lib` is PyneCore's internal mode for
+  its own builtin modules; never use it in a script. Read the local library reference for imports.
 
 ## Original indicator skeleton
 
 ```python
-"""@pyne"""
+"""@pyne edge"""
 from pynecore.lib import close, color, input, plot, script, ta
 from pynecore.types import Series
 

@@ -1407,7 +1407,7 @@
           {
             "id": "script",
             "title": "Write your own script",
-            "description": "Create an indicator, strategy or library — as Pine Script (.pine) or as Pyne code (a @pyne .py file). Both run on the same PyneCore runtime, and libraries land in the TradingView-compatible versioned layout.\n[New Script…](command:pyneide.workspace.createScript)",
+            "description": "Create an indicator, strategy or library — as Pine Script (.pine) or as Pyne code (a @pyne edge .py file). Both run on the same PyneCore runtime, and libraries land in the TradingView-compatible versioned layout.\n[New Script…](command:pyneide.workspace.createScript)",
             "media": {
               "svg": "media/walkthrough/script.svg",
               "altText": "The New Script quick pick listing Pine and Pyne indicator, strategy and library templates."

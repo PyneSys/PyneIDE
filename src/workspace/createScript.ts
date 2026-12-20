@@ -32,7 +32,7 @@ const SCRIPT_CHOICES: readonly ScriptChoice[] = [
   },
   {
     label: '$(symbol-color) Pyne Indicator',
-    description: 'Pyne code · .py',
+    description: 'Pyne Edge · .py',
     language: 'pyne',
     scriptKind: 'indicator',
     snippetFile: 'pyne.json',
@@ -48,7 +48,7 @@ const SCRIPT_CHOICES: readonly ScriptChoice[] = [
   },
   {
     label: '$(graph-line) Pyne Strategy',
-    description: 'Pyne code · .py',
+    description: 'Pyne Edge · .py',
     language: 'pyne',
     scriptKind: 'strategy',
     snippetFile: 'pyne.json',
@@ -64,7 +64,7 @@ const SCRIPT_CHOICES: readonly ScriptChoice[] = [
   },
   {
     label: '$(library) Pyne Library',
-    description: 'Pyne code · .py',
+    description: 'Pyne Edge · .py',
     language: 'pyne',
     scriptKind: 'library',
     snippetFile: 'pyne.json',
@@ -121,11 +121,7 @@ export async function createNewScript(context: vscode.ExtensionContext): Promise
       throw new Error(`a Pine or Pyne file already exists for ${path.basename(target)}`);
     }
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    const rawSnippet = readSnippet(context.extensionPath, choice);
-    const snippet =
-      choice.language === 'pyne' && choice.scriptKind === 'library'
-        ? rawSnippet
-        : withScriptName(rawSnippet, name);
+    const snippet = withScriptName(readSnippet(context.extensionPath, choice), name);
     fs.closeSync(fs.openSync(target, 'wx'));
     const uri = vscode.Uri.file(target);
     const document = await vscode.workspace.openTextDocument(uri);

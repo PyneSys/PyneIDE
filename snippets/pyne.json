@@ -4,7 +4,7 @@
     "description": "Pyne indicator script skeleton (full file)",
     "body": [
       "\"\"\"",
-      "@pyne",
+      "@pyne edge",
       "\"\"\"",
       "from pynecore.lib import close, color, input, plot, script, ta",
       "from pynecore.types import Series",
@@ -26,7 +26,7 @@
     "description": "Pyne strategy script skeleton (full file)",
     "body": [
       "\"\"\"",
-      "@pyne",
+      "@pyne edge",
       "\"\"\"",
       "from pynecore.lib import close, input, script, strategy, ta",
       "",
@@ -52,17 +52,24 @@
     "description": "Importable versioned Pyne library module (full file)",
     "body": [
       "\"\"\"",
-      "@pyne lib",
+      "@pyne edge",
       "\"\"\"",
-      "from pynecore.lib import ta",
+      "from pynecore.core.pine_export import Exported, export",
+      "from pynecore.lib import script, ta",
       "from pynecore.types import Series",
       "",
-      "__all__ = [\"${1:my_function}\"]",
+      "__all__ = [\"${2:my_function}\"]",
       "",
-      "def ${1}(source: Series[float], length: int) -> Series[float]:",
-      "    \"\"\"${2:Short description}\"\"\"",
-      "    return ${3:ta.sma(source, length)}",
-      "$0"
+      "${2} = Exported()",
+      "",
+      "",
+      "@script.library(\"${1:MyLibrary}\")",
+      "def main():",
+      "    @export",
+      "    def ${2}(source: Series[float], length: int) -> Series[float]:",
+      "        \"\"\"${3:Short description}\"\"\"",
+      "        return ${4:ta.sma(source, length)}",
+      "    $0"
     ]
   },
   "Pyne input group": {
