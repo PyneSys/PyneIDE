@@ -23,6 +23,7 @@ parameters (with defaults) only; subscripts in Load context only; a slice
 only as the prefix unpack ``a, b = f(...)[:2]``. A few
 trivially portable extras are allowed on top and marked below.
 
+
 Library emission (pynecomp v6.0.46+, ``@script.library``) additionally
 produces: ``from typing import Protocol, Any``, a module-level
 ``__all__ = [...]`` string list, per-export ``class _Protocol...(Protocol)``
@@ -38,7 +39,7 @@ Additional source material (provenance only, no dependency):
 Data only, stdlib only — imported by ``pyneide_series.py`` next to it.
 """
 
-EDGE_RULES_VERSION = '2026.11.3'
+EDGE_RULES_VERSION = '2026.12.1'
 
 # --- syntax ----------------------------------------------------------------
 
@@ -69,6 +70,14 @@ ALLOWED_NODES = frozenset({
 # branches that return tuples of different lengths, which takes the leading
 # elements. The call is evaluated whole and its tail dropped, so a compiled
 # runtime needs no slicing machinery. Checked in the worker.
+
+# 2026.12.1: one dict literal is admitted although `Dict` is not in the set
+# above, the script function's return value `return {"name": value, ...}`: a
+# `return` in the own body of the function a `@script.*` decorator marks (not
+# in a definition nested in it) whose value is a dict literal with string
+# constant keys only. It names the values the script outputs. The emitter does
+# not produce it; it is the hand-written form of the profile. Checked in the
+# worker.
 
 # The emitter uses Add/Sub/Mult/Div/Mod only; FloorDiv (Pine integer
 # division), Pow and UAdd are trivially portable arithmetic and allowed on

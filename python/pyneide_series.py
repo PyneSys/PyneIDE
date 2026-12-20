@@ -737,6 +737,17 @@ _EDGE_OP_SYMBOLS = {
     'IsNot': 'is not', 'In': 'in', 'NotIn': 'not in',
 }
 
+def _own_returns(body: Iterable[ast.stmt]) -> Iterable[ast.expr]:
+    """Yield the values a function body returns, nested definitions left out."""
+    for stmt in body:
+        if isinstance(stmt, ast.Return):
+            if stmt.value is not None:
+                yield stmt.value
+        elif not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            for field in ('body', 'orelse'):
+                yield from _own_returns(getattr(stmt, field, ()))
+
+
 class _EdgeChecker:
     """Fail-closed linter for the Pyne Edge profile (F8).
 
@@ -804,6 +815,7 @@ class _EdgeChecker:
         self.allowed_lambdas: set[int] = set()
         self.allowed_lists: set[int] = set()
         self.allowed_slices: set[int] = set()
+        self.allowed_dicts: set[int] = set()
 
     def check(self) -> None:
         if _edge_rules is None:  # pragma: no cover - partial deployment
@@ -854,6 +866,18 @@ class _EdgeChecker:
                 prefix = _prefix_unpack_slice(node)
                 if prefix is not None:
                     self.allowed_slices.add(id(prefix))
+        # `return {'name': value, ...}` in the script function's own body is
+        # the one legitimate dict literal: the values the script outputs, by name.
+        for stmt in self.tree.body:
+            if not isinstance(stmt, ast.FunctionDef) or not any(
+                    self._decorator_ok(decorator, frozenset(), allow_script=True)
+                    for decorator in stmt.decorator_list):
+                continue
+            for result in _own_returns(stmt.body):
+                if isinstance(result, ast.Dict) and all(
+                        isinstance(key, ast.Constant) and isinstance(key.value, str)
+                        for key in result.keys):
+                    self.allowed_dicts.add(id(result))
 
     # --- recursive walk ---------------------------------------------------
 
@@ -876,6 +900,12 @@ class _EdgeChecker:
             return
         if kind == 'Slice' and id(node) in self.allowed_slices:
             return  # its one child is the validated integer bound
+        if kind == 'Dict' and id(node) in self.allowed_dicts:
+            # Its keys are string constants; the values are ordinary expressions.
+            for key, value in zip(node.keys, node.values):
+                self._check_string(key)
+                self._visit(value, scope, deferred)
+            return
         if kind not in _edge_rules.ALLOWED_NODES and hasattr(node, 'lineno'):
             label = _EDGE_NODE_LABELS.get(kind, f'`{kind}`')
             self._problem(node, _codes.EDGE_SYNTAX, label)
