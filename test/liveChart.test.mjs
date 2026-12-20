@@ -204,5 +204,11 @@ test('the trades of dropped bars leave no marker on a trimmed chart', () => {
   assert.equal(before.size, 0);
   const spanning = buildTradeMarkerIndex([trade(10, 501)], bars, tsToIndex, 500);
   assert.deepEqual([...spanning.keys()], [1]);
-  assert.deepEqual([...spanning.get(1)].map((item) => item.kind), ['price']);
+  const [price, label] = spanning.get(1);
+  assert.equal(price.kind, 'price');
+  // A long's exit is a sell: labelled above the bar, with the negative size
+  assert.deepEqual(
+    { kind: label.kind, value: label.value, direction: label.direction, title: label.title, detail: label.detail },
+    { kind: 'label', value: 2, direction: 'down', title: 'Close', detail: '-1' },
+  );
 });
