@@ -71,7 +71,8 @@ import json
 import re
 import sys
 import symtable
-from typing import Any, Iterable
+from functools import partial
+from typing import Any, Callable, Iterable
 
 # The Pyne chain's code registry, generated from it and shipped beside this
 # file.
@@ -738,14 +739,18 @@ _EDGE_OP_SYMBOLS = {
 }
 
 def _own_returns(body: Iterable[ast.stmt]) -> Iterable[ast.expr]:
-    """Yield the values a function body returns, nested definitions left out."""
-    for stmt in body:
+    """Yield the values a function body returns, nested definitions left out.
+
+    An ``elif`` chain nests as deep as it is long: the walk keeps its own stack.
+    """
+    pending = list(reversed(list(body)))
+    while pending:
+        stmt = pending.pop()
         if isinstance(stmt, ast.Return):
             if stmt.value is not None:
                 yield stmt.value
         elif not isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            for field in ('body', 'orelse'):
-                yield from _own_returns(getattr(stmt, field, ()))
+            pending.extend(reversed([*getattr(stmt, 'body', ()), *getattr(stmt, 'orelse', ())]))
 
 
 class _EdgeChecker:
@@ -758,7 +763,8 @@ class _EdgeChecker:
     runtime, a possible future static compiler), so an unresolvable
     construct cannot be given the benefit of the doubt.
 
-    The check is a single recursive walk that stops descending into a
+    The check is a single walk, on a stack of its own so a source nested as
+    deep as the parser allows is answered, that stops descending into a
     disallowed node (one error per construct, not one per child), plus
     structural rules for nodes that are allowed but constrained:
     imports (PyneCore API + `lib.*` user libraries + `dataclasses` only,
@@ -777,16 +783,13 @@ class _EdgeChecker:
     """
 
     def __init__(self, tree: ast.Module, source: str, lib: _LibImports,
-                 columns: _Utf16Columns, symbols: symtable.SymbolTable | None):
+                 columns: _Utf16Columns):
         self.tree = tree
         # The source lines as bytes, split where ast counts lines: ast's
         # columns are UTF-8 byte offsets.
         self.source_lines = source.encode('utf-8').splitlines()
         self.lib = lib
         self.columns = columns
-        # None when only the symbol table rejects the source: the builtin-read
-        # rule then stays silent, every other rule still runs.
-        self.symbols = symbols
         # The root lib's star import binds every lib name. It is reported
         # once, its uses must not cascade.
         wildcard = any(isinstance(node, ast.ImportFrom) and node.module == 'pynecore.lib'
@@ -802,9 +805,13 @@ class _EdgeChecker:
         # the source position from which it is bound: what an annotation
         # without a value declares is not among them.
         self.module_bound_from: dict[str, tuple[int, int]] = _binding_points(tree.body)
-        # Class symbol table id -> the names its body statements visited so
-        # far left in the class namespace.
+        # Class node id -> the names its body statements visited so far left
+        # in the class namespace.
         self.class_bound: dict[int, set[str]] = {}
+        # Scope node id -> its locals and the names it declares `global`.
+        self.scope_names: dict[int, tuple[frozenset[str], frozenset[str]]] = {}
+        # What the walk does next, last first.
+        self.todo: list[Callable[[], None]] = []
         self.problems: list[tuple[int, int, int, str, str]] = []
         # name -> (module, original name) for every `from X import y [as z]`
         self.from_imports: dict[str, tuple[str, str]] = {}
@@ -821,7 +828,9 @@ class _EdgeChecker:
         if _edge_rules is None:  # pragma: no cover - partial deployment
             return
         self._collect()
-        self._visit(self.tree, self.symbols)
+        self.todo.append(partial(self._visit, self.tree, ()))
+        while self.todo:
+            self.todo.pop()()
 
     # --- collection pre-pass ---------------------------------------------
 
@@ -879,14 +888,13 @@ class _EdgeChecker:
                         for key in result.keys):
                     self.allowed_dicts.add(id(result))
 
-    # --- recursive walk ---------------------------------------------------
+    # --- the walk ---------------------------------------------------------
 
-    def _visit(self, node: ast.AST, scope: symtable.SymbolTable | None,
-               deferred: bool = False) -> None:
-        """Check one node and its children.
+    def _visit(self, node: ast.AST, scopes: tuple[ast.AST, ...]) -> None:
+        """Check one node and schedule its children.
 
-        ``deferred`` marks code taken to run once the module is initialized:
-        a function or lambda body.
+        ``scopes`` are the functions, classes and lambdas whose body the node
+        stands in, innermost last.
         """
         kind = type(node).__name__
         if isinstance(node, (ast.expr_context, ast.boolop, ast.operator,
@@ -902,9 +910,10 @@ class _EdgeChecker:
             return  # its one child is the validated integer bound
         if kind == 'Dict' and id(node) in self.allowed_dicts:
             # Its keys are string constants; the values are ordinary expressions.
+            steps: list[Callable[[], None]] = []
             for key, value in zip(node.keys, node.values):
-                self._check_string(key)
-                self._visit(value, scope, deferred)
+                steps += [partial(self._check_string, key), partial(self._visit, value, scopes)]
+            self.todo.extend(reversed(steps))
             return
         if kind not in _edge_rules.ALLOWED_NODES and hasattr(node, 'lineno'):
             label = _EDGE_NODE_LABELS.get(kind, f'`{kind}`')
@@ -917,10 +926,10 @@ class _EdgeChecker:
         elif isinstance(node, ast.ClassDef):
             self._check_class(node)
         elif isinstance(node, ast.Call):
-            if self._builtin_read(node.func, scope, deferred) is None:
+            if self._builtin_read(node.func, scopes) is None:
                 self._check_call(node)
         elif isinstance(node, ast.Name):
-            name = self._builtin_read(node, scope, deferred)
+            name = self._builtin_read(node, scopes)
             if name is not None:
                 self._problem(node, _codes.EDGE_PYTHON_BUILTIN, name,
                               self.lib_builtins[name])
@@ -933,6 +942,8 @@ class _EdgeChecker:
             if msg is not None and not (isinstance(msg, ast.Constant)
                                         and isinstance(msg.value, str)):
                 self._problem(msg, _codes.EDGE_ASSERT_MESSAGE)
+                # The rejected message is one problem; the condition is still read.
+                self.todo.append(partial(self._visit, node.test, scopes))
                 return
         elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Store):
             self._problem(node, _codes.EDGE_SUBSCRIPT_ASSIGNMENT)
@@ -949,69 +960,93 @@ class _EdgeChecker:
                 self._check_op(node, op, _edge_rules.ALLOWED_CMP_OPS)
         elif isinstance(node, ast.Constant):
             self._check_string(node)
-        body_scope = scope
-        if scope is not None and isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Lambda)):
-            label = 'lambda' if isinstance(node, ast.Lambda) else node.name
-            body_scope = next((child for child in scope.get_children()
-                               if child.get_name() == label
-                               and child.get_lineno() == node.lineno), scope)
+        # Decorators, defaults and annotations belong to the enclosing scope;
+        # only the body enters the function's, class's or lambda's own.
+        body_scopes = (*scopes, node) if isinstance(
+            node, (ast.FunctionDef, ast.ClassDef, ast.Lambda)) else scopes
         # A class body runs statement by statement: its bindings are recorded
         # after each one, so a read knows whether its class binding exists yet.
-        class_table = (body_scope if isinstance(node, ast.ClassDef) and body_scope is not scope
-                       else None)
-        body_deferred = deferred or isinstance(node, (ast.FunctionDef, ast.Lambda))
-        # Decorators, defaults and annotations belong to the enclosing scope;
-        # only the body enters the function/class/lambda's symbol table.
+        class_bound = (self.class_bound.setdefault(id(node), set())
+                       if isinstance(node, ast.ClassDef) else None)
+        steps = []
         for field, value in ast.iter_fields(node):
-            child_scope, child_deferred = ((body_scope, body_deferred) if field == 'body'
-                                           else (scope, deferred))
+            child_scopes = body_scopes if field == 'body' else scopes
             if isinstance(value, ast.AST):
-                self._visit(value, child_scope, child_deferred)
+                steps.append(partial(self._visit, value, child_scopes))
             elif isinstance(value, list):
                 for child in value:
                     if isinstance(child, ast.AST):
-                        self._visit(child, child_scope, child_deferred)
-                        if (class_table is not None and field == 'body'
+                        steps.append(partial(self._visit, child, child_scopes))
+                        if (class_bound is not None and field == 'body'
                                 and isinstance(child, ast.stmt)):
-                            self.class_bound.setdefault(class_table.get_id(), set()).update(
-                                _binding_points([child]).keys())
+                            steps.append(partial(class_bound.update,
+                                                 _binding_points([child]).keys()))
+        self.todo.extend(reversed(steps))
 
-    def _builtin_read(self, node: ast.expr, scope: symtable.SymbolTable | None,
-                      deferred: bool) -> str | None:
+    def _builtin_read(self, node: ast.expr, scopes: tuple[ast.AST, ...]) -> str | None:
         """The lib name a read resolves to Python's builtin for, or None.
 
-        Python's own scoping decides: a name bound in the reading function or
-        an enclosing one is that binding; a class body sees its own binding
-        only once the statement binding it ran. A module-level read, an
-        implicit global and a class-body read ahead of the class binding are
-        the builtin unless the module binds the name. The module is
-        initialized top to bottom: a read that runs meanwhile (at module
-        level, in a class body there, in a default or a decorator) sees only a
-        binding made ahead of it. A ``deferred`` read, in a function or lambda
-        body, sees every binding.
+        The checker's own scope rule decides. It reads the tree alone, so
+        every interpreter gets the same answer, and where interpreters differ
+        it takes the reading that reaches the builtin:
+
+        - A function, a lambda, a class body and a comprehension are scopes. A
+          comprehension's bindings, a ``:=`` target among them, stay inside
+          it. Decorators, parameter defaults and annotations, the return
+          annotation, base classes and class keywords stand in the enclosing
+          scope.
+        - An annotation is a read where it stands, whether or not the
+          interpreter evaluates it.
+        - A scope's locals are its parameters, its type parameters and every
+          name it binds itself: a store or ``del`` target, a definition's
+          name, an import, an ``except ... as`` name, a ``match`` capture. A
+          name the scope declares ``global`` or ``nonlocal`` is no local of
+          it, wherever the declaration stands.
+        - A read in a function or lambda body is a binding when the name is a
+          local of that body or of an enclosing function or lambda; a scope on
+          the way that declares it ``global`` sends the read to the module. A
+          class scope is seen by its own body only: there a local of the
+          class is the binding once a body statement binding it ran, and
+          ahead of that the read goes to the module.
+        - At the module, a read is the builtin unless a module statement
+          binds the name (an annotation without a value binds nothing). The
+          module is initialized top to bottom: a read that runs meanwhile (at
+          module level, in a class body there, in a default or a decorator)
+          sees only a binding made ahead of it. A function or lambda body is
+          taken to run once the module is initialized, and sees every binding.
+
+        A source Python's compiler rejects (``def f(a, a)``, a ``nonlocal``
+        without a binding, a declaration after a use) is read by the same
+        rule: compiling reports the error itself.
         """
-        module = self.symbols
-        if not (scope is not None and module is not None and isinstance(node, ast.Name)
-                and node.id in self.lib_builtins and isinstance(node.ctx, ast.Load)):
+        if not (isinstance(node, ast.Name) and node.id in self.lib_builtins
+                and isinstance(node.ctx, ast.Load)):
             return None
         name = node.id
-        try:
-            symbol = scope.lookup(name)
-        except KeyError:
-            return None
-        if scope is not module and not symbol.is_global():
-            # Ahead of its class binding, a class-body read skips the
-            # enclosing functions: Python looks it up in the module and the
-            # builtins.
-            if not (isinstance(scope, symtable.Class) and symbol.is_local()
-                    and name not in self.class_bound.get(scope.get_id(), ())):
+        for depth, owner in enumerate(reversed(scopes)):
+            names = self.scope_names.get(id(owner))
+            if names is None:
+                names = self.scope_names[id(owner)] = _scope_locals(owner)
+            local, declared_global = names
+            if isinstance(owner, ast.ClassDef):
+                if depth:
+                    continue
+                if name in declared_global:
+                    break
+                if name in local:
+                    if name in self.class_bound.get(id(owner), ()):
+                        return None
+                    break
+                continue
+            if name in declared_global:
+                break
+            if name in local:
                 return None
-        # The module's statements say whether one of them binds it: the symbol
-        # table counts an annotation without a value as an assignment.
         bound_from = self.module_bound_from.get(name)
         if bound_from is None:
             return name
-        if deferred or bound_from <= (node.lineno, node.col_offset):
+        if any(isinstance(owner, (ast.FunctionDef, ast.Lambda)) for owner in scopes) \
+                or bound_from <= (node.lineno, node.col_offset):
             return None
         return name
 
@@ -1423,6 +1458,74 @@ def _module_wide_lib_names(tree: ast.Module) -> set[str]:
     return names
 
 
+def _scope_locals(owner: ast.AST) -> tuple[frozenset[str], frozenset[str]]:
+    """A scope's locals and the names it declares ``global``, by the checker's scope rule.
+
+    ``owner`` is a function, a class or a lambda. The locals are its
+    parameters, its type parameters and every name its own body binds, less
+    what it declares ``global`` or ``nonlocal``.
+    """
+    bound: set[str] = set()
+    declared_global: set[str] = set()
+    declared_nonlocal: set[str] = set()
+    pending: list[ast.AST]
+    if isinstance(owner, ast.ClassDef):
+        pending = list(owner.body)
+    elif isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+        args = owner.args
+        bound.update(arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs,
+                                         args.vararg, args.kwarg) if arg is not None)
+        pending = [owner.body] if isinstance(owner, ast.Lambda) else list(owner.body)
+    else:
+        pending = []
+    bound.update(param.name for param in getattr(owner, 'type_params', ()))
+    while pending:
+        node = pending.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            # Its name binds here, and what runs at its definition runs here:
+            # decorators, defaults, annotations, base classes.
+            bound.add(node.name)
+            pending.extend(node.decorator_list)
+            if isinstance(node, ast.ClassDef):
+                pending.extend(node.bases)
+                pending.extend(node.keywords)
+            else:
+                pending.append(node.args)
+                if node.returns is not None:
+                    pending.append(node.returns)
+            continue
+        if isinstance(node, ast.Lambda):
+            pending.extend(node.args.defaults)
+            pending.extend(default for default in node.args.kw_defaults if default is not None)
+            continue
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            continue
+        if type(node).__name__ == 'TypeAlias':
+            # Its type parameters and its value are a scope of their own; the
+            # class exists from Python 3.12 on, so it is matched by name.
+            pending.append(getattr(node, 'name'))
+            continue
+        if isinstance(node, ast.Name):
+            if not isinstance(node.ctx, ast.Load):
+                bound.add(node.id)
+        elif isinstance(node, ast.Import):
+            bound.update(alias.asname or alias.name.split('.')[0] for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            bound.update(alias.asname or alias.name for alias in node.names if alias.name != '*')
+        elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)):
+            if node.name is not None:
+                bound.add(node.name)
+        elif isinstance(node, ast.MatchMapping):
+            if node.rest is not None:
+                bound.add(node.rest)
+        elif isinstance(node, ast.Global):
+            declared_global.update(node.names)
+        elif isinstance(node, ast.Nonlocal):
+            declared_nonlocal.update(node.names)
+        pending.extend(ast.iter_child_nodes(node))
+    return frozenset(bound - declared_global - declared_nonlocal), frozenset(declared_global)
+
+
 def _binding_points(body: Iterable[ast.stmt]) -> dict[str, tuple[int, int]]:
     """The names module- or class-body statements leave in that namespace,
     each with the source position from which the first of them binds it.
@@ -1637,8 +1740,8 @@ def analyze(source: str) -> dict[str, Any]:
         symbols = symtable.symtable(source, '<pyne>', 'exec')
     except SyntaxError:
         # Only the symbol table rejects a few parsed sources (`def f(a, a)`,
-        # a module-level `nonlocal`); its consumers fall silent, the rest of
-        # the analysis still answers.
+        # a module-level `nonlocal`); the used-parameter spans then fall
+        # silent, the rest of the analysis still answers.
         symbols = None
     analyzer = _Analyzer(tree, columns)
     for stmt in tree.body:
@@ -1651,7 +1754,7 @@ def analyze(source: str) -> dict[str, Any]:
         checker.check()
         problems = checker.problems + analyzer.problems
         if _edge_rules is not None and _is_edge(source):
-            edge = _EdgeChecker(tree, source, analyzer.lib, columns, symbols)
+            edge = _EdgeChecker(tree, source, analyzer.lib, columns)
             edge.check()
             problems += edge.problems
         problems = sorted(problems)

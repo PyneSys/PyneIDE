@@ -39,7 +39,7 @@ Additional source material (provenance only, no dependency):
 Data only, stdlib only — imported by ``pyneide_series.py`` next to it.
 """
 
-EDGE_RULES_VERSION = '2026.12.1'
+EDGE_RULES_VERSION = '2026.12.2'
 
 # --- syntax ----------------------------------------------------------------
 
@@ -77,6 +77,14 @@ ALLOWED_NODES = frozenset({
 # in a definition nested in it) whose value is a dict literal with string
 # constant keys only. It names the values the script outputs. The emitter does
 # not produce it; it is the hand-written form of the profile. Checked in the
+# worker.
+# 2026.12.2: where a read of a builtin-named lib name (`E0002`) resolves is
+# the checker's own scope rule, read from the tree alone, no longer Python's
+# symbol table: the answer is the same on every interpreter. An annotation is
+# a read where it stands; a comprehension keeps its bindings (a `:=` target
+# among them); a source only the compiler rejects (`def f(a, a)`, a stray
+# `nonlocal`) is read by the same rule instead of silencing it. An `assert`
+# whose message is rejected still has its condition checked. Checked in the
 # worker.
 
 # The emitter uses Add/Sub/Mult/Div/Mod only; FloorDiv (Pine integer

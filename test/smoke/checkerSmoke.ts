@@ -644,13 +644,28 @@ async function main(): Promise<void> {
     }
     log('edge-class-builtin OK (own field ahead of its assignment, after it, enclosing local)');
 
-    // --- an error only the symbol table raises leaves the other rules running -
+    // --- a source only the compiler rejects is read by the same scope rule ---
     expectCodes(await worker.request(EDGE_HEAD + SCAFFOLD + '\n\nnonlocal x\n'),
-      ['E0001'], 'edge-symtable-error');
+      ['E0001'], 'edge-compiler-error');
     expectCodes(await worker.request(EDGE_HEAD + openScaffold +
-      'def main():\n    plot(open)\ndef f(a, a):\n    return a\n'), [],
-      'edge-symtable-error-builtin-silent');
-    log('edge-symtable-error OK (Edge rules answer, the builtin-read rule falls silent)');
+      'def main():\n    plot(open)\ndef f(a, a):\n    return a\n'), ['E0002'],
+      'edge-compiler-error-builtin-read');
+    log('edge-compiler-error OK (Edge rules answer, the builtin-read rule too)');
+
+    // --- the checker's own scope rule: the same answer on every interpreter --
+    expectCodes(await worker.request(EDGE_HEAD + openScaffold +
+      'def main():\n    x: open = 1.0\n    plot(x)\n'), ['E0002'], 'edge-annotation-read');
+    expectCodes(await worker.request(EDGE_HEAD + openScaffold +
+      'def main():\n    y = [open for open in (1.0,)]\n    plot(open)\n'),
+      ['E0001', 'E0002'], 'edge-comprehension-then-builtin');
+    expectCodes(await worker.request(EDGE_HEAD + openScaffold +
+      'def main():\n    x = 1.0\n    assert open > 0, x\n'), ['E0002', 'E0004'],
+      'edge-assert-condition');
+    const deepElif = await worker.request(EDGE_HEAD + openScaffold +
+      'def main():\n    if plot:\n        return {"a": open}\n' +
+      '    elif plot:\n        return {"a": open}\n'.repeat(400));
+    expectCodes(deepElif, Array(401).fill('E0002'), 'edge-deep-elif');
+    log('edge-scope-rule OK (annotation read, comprehension scope, assert condition, deep elif)');
 
     // --- functions/modules are not objects -----------------------------------
     const edgeFuncAttr = await worker.request(EDGE_HEAD + SCAFFOLD + '\n\nmain.cache = 1\n');
