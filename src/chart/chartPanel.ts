@@ -37,6 +37,7 @@ import {
   isChartEvent,
 } from '@pynesys/pyne-ui/chart';
 import { isChartablePath, openChartKeys } from './chartKey';
+import { applyWithinLimit } from './liveWindow';
 
 /** Chart appearance is a persisted user preference, not per-panel state: every
  * chart in every window follows this one setting. */
@@ -178,7 +179,7 @@ export class ChartPanel {
       return;
     }
     if (!isChartEvent(event)) return;
-    for (const message of this.stream.apply(event)) this.post(message);
+    for (const message of applyWithinLimit(this.stream, event)) this.post(message);
   }
 
   /** Create (if needed) and reveal the panel. The title never changes on

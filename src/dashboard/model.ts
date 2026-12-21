@@ -63,6 +63,7 @@ import {
   removeFromLayout,
   uniqueKey,
   type LayoutNode,
+  type ScriptKind,
 } from '@pynesys/pyne-ui/dashboard';
 
 import {
@@ -78,15 +79,11 @@ import {
 export {
   insertBeside,
   layoutKeys,
-  MAX_CHARTS,
-  MAX_INDICATORS,
-  MAX_STRATEGIES,
   MIN_SIZE,
   moveInLayout,
   normalizeSizes,
   removeFromLayout,
   resizeSplit,
-  scriptLimitReason,
   uniqueKey,
   type DropSide,
   type LayoutNode,
@@ -94,6 +91,25 @@ export {
   type ScriptKind,
   type SplitDirection,
 } from '@pynesys/pyne-ui/dashboard';
+
+/** Charts one dashboard may hold. */
+export const MAX_CHARTS = 6;
+/** Indicator instances one chart may run (one script added twice counts twice). */
+const MAX_INDICATORS = 4;
+/** Strategy instances one chart may run: two would mix their trade markers. */
+const MAX_STRATEGIES = 1;
+
+/** Why another script of this kind cannot join the chart, or undefined when it can. */
+export function scriptLimitReason(kinds: ScriptKind[], adding: ScriptKind): string | undefined {
+  const count = kinds.filter((k) => k === adding).length;
+  if (adding === 'strategy' && count >= MAX_STRATEGIES) {
+    return `A chart runs at most ${MAX_STRATEGIES} strategy.`;
+  }
+  if (adding === 'indicator' && count >= MAX_INDICATORS) {
+    return `A chart runs at most ${MAX_INDICATORS} indicators.`;
+  }
+  return undefined;
+}
 
 /** The extension of a dashboard file: TOML inside, but told apart from a
  * script's own `.toml` by its name, wherever the file lives. */

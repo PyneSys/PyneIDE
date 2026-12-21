@@ -23,6 +23,7 @@ import {
   readColorScheme,
   readPriceScale,
 } from '../chart/chartPanel';
+import { applyWithinLimit } from '../chart/liveWindow';
 import {
   chartHtml,
   type ChartCell,
@@ -1173,7 +1174,7 @@ class ChartRun {
     const composer = new ChartComposer(scripts.map((s) => ({ id: s.id })), {
       emit: (event) => {
         if (!current()) return;
-        for (const message of this.stream.apply(event)) {
+        for (const message of applyWithinLimit(this.stream, event)) {
           if (this.frameReady) this.session.postChart(this.key, message);
         }
       },

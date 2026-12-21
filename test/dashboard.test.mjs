@@ -285,3 +285,10 @@ test('a dashboard chart carries the cell controls on its toolbar, a chart tab it
     assert.ok(!cell.has(id), `${id} not in a dashboard cell`);
   }
 });
+
+test('a chart runs at most four indicators and one strategy', () => {
+  assert.equal(m.scriptLimitReason(['indicator', 'indicator', 'indicator'], 'indicator'), undefined);
+  assert.match(m.scriptLimitReason(['indicator', 'indicator', 'indicator', 'indicator'], 'indicator'), /4 indicators/);
+  assert.equal(m.scriptLimitReason(['indicator'], 'strategy'), undefined);
+  assert.match(m.scriptLimitReason(['strategy'], 'strategy'), /1 strategy/);
+});

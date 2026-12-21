@@ -6,7 +6,8 @@ import { build } from 'esbuild';
 const bundled = await build({
   stdin: {
     contents: [
-      "export { LIVE_MAX_BARS, LIVE_TRIM_BARS, foldColorRows, liveTrimCount, upsertLastBar } from '@pynesys/pyne-ui/chart';",
+      "export { foldColorRows, upsertLastBar } from '@pynesys/pyne-ui/chart';",
+      "export { LIVE_MAX_BARS, LIVE_TRIM_BARS, liveTrimCount } from './src/chart/liveWindow';",
       "export { ColorTrack, DrawingStore, TailCalc, buildTradeMarkerIndex, datumReach, formatCountdown, makeXResolver, msToPeriodEnd, periodMs } from '@pynesys/pyne-ui/chart/internal';",
       "export { liveChartTitle, providerTimeframe, withTimeframe } from './src/run/liveTarget';",
       "export { parseTimeframe } from '@pynesys/pyne-ui/data';",
