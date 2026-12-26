@@ -52,6 +52,7 @@ import { ProviderHubs } from './run/providerHub';
 import { useProviderHubs } from './data/providerService';
 import { DashboardEditorProvider } from './dashboard/dashboardEditor';
 import { newDashboard } from './dashboard/newDashboard';
+import { registerDevHostWorkers } from './devHostWorkers';
 import { RunService } from './run/runService';
 import { ensureSymbolMapFile } from './run/symbolMapFile';
 import { registerScriptPairSwitch } from './scriptPair';
@@ -77,6 +78,7 @@ const SETUP_PROMPTED_KEY = 'pyneide.setupPrompted';
 const WALKTHROUGH_ID = 'pyneide.gettingStarted';
 
 export function activate(context: vscode.ExtensionContext): void {
+  registerDevHostWorkers(context);
   registerPyneLanguage(context);
   registerScriptPairSwitch(context);
   new PyneDecorationProvider().register(context);

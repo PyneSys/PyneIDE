@@ -12,6 +12,7 @@
  * microsoft/vscode#173861.
  */
 
+import { fetchText } from '../net/fetchText';
 import { REPORT_CLIENT_HEADER, REPORT_CLIENT_KEY } from '../report/payload';
 
 export const DEFAULT_API_BASE_URL = 'https://api.pynesys.io';
@@ -133,22 +134,10 @@ export class PyneApiClient {
     if (auth) headers.Authorization = `Bearer ${this.apiKey}`;
     if (contentType) headers['Content-Type'] = contentType;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    let res: Response;
-    try {
-      res = await fetch(url, { method, headers, body, signal: controller.signal });
-    } catch (err) {
-      if (controller.signal.aborted) throw new Error(`Request timed out after ${timeoutMs} ms`);
-      throw err instanceof Error ? err : new Error(String(err));
-    } finally {
-      clearTimeout(timer);
-    }
-
-    const text = await res.text();
+    const res = await fetchText(url, { method, headers, body }, timeoutMs);
     const responseHeaders: Record<string, string> = {};
     res.headers.forEach((value, key) => (responseHeaders[key] = value));
-    const response: HttpResponse = { status: res.status, headers: responseHeaders, text };
+    const response: HttpResponse = { status: res.status, headers: responseHeaders, text: res.text };
     this.logResponse(method, path, response);
     return response;
   }

@@ -13,6 +13,7 @@
  * host's node:https proxy patch drops chunked Cloudflare bodies.
  */
 import { compareVersions } from '../env/bootstrap';
+import { fetchText } from '../net/fetchText';
 
 export type PluginTier = 'official' | 'verified' | 'community';
 /** `removed` and blocked packages are never served, so only these two show up. */
@@ -92,22 +93,12 @@ async function get(
   headers: Record<string, string>
 ): Promise<{ status: number; text: string; etag?: string }> {
   const url = baseUrl.replace(/\/$/, '') + path;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      method: 'GET',
-      headers: { 'User-Agent': 'PyneIDE', ...headers },
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (controller.signal.aborted) throw new Error(`Request timed out after ${TIMEOUT_MS} ms`);
-    throw err instanceof Error ? err : new Error(String(err));
-  } finally {
-    clearTimeout(timer);
-  }
-  return { status: res.status, text: await res.text(), etag: res.headers.get('etag') ?? undefined };
+  const res = await fetchText(
+    url,
+    { method: 'GET', headers: { 'User-Agent': 'PyneIDE', ...headers } },
+    TIMEOUT_MS
+  );
+  return { status: res.status, text: res.text, etag: res.headers.get('etag') ?? undefined };
 }
 
 /** Fetch the whole index, conditionally when a previous ETag is known. */
