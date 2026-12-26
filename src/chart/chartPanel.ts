@@ -36,7 +36,7 @@ import {
   ChartStream,
   isChartEvent,
 } from '@pynesys/pyne-ui/chart';
-import { isChartablePath, openChartKeys } from './chartKey';
+import { chartScript, isChartablePath, openChartKeys } from './chartKey';
 import { applyWithinLimit } from './liveWindow';
 
 /** Chart appearance is a persisted user preference, not per-panel state: every
@@ -259,7 +259,7 @@ export class ChartPanel {
         break;
       case 'editProperties':
         void vscode.commands.executeCommand('pyneide.editInputs', {
-          uri: vscode.Uri.file(this.chartKey),
+          uri: vscode.Uri.file(chartScript(this.context, this.chartKey)),
           tab: 'properties',
         });
         break;
@@ -393,10 +393,11 @@ export class ChartManager implements RunListener {
    * inputs. Raw data previews deliberately return no script. */
   activeInputScriptPath(): string | undefined {
     const key = this.activeChartKey;
-    return key && isChartablePath(key) ? key : undefined;
+    return key && isChartablePath(key) ? chartScript(this.context, key) : undefined;
   }
 
   async openSource(): Promise<void> {
+    const chartKey = this.activeChartKey;
     const source = this.activeInputScriptPath();
     if (!source) return;
 
@@ -420,7 +421,7 @@ export class ChartManager implements RunListener {
     }
 
     const commands = await vscode.commands.getCommands(true);
-    if (this.activeChartKey !== source) return;
+    if (this.activeChartKey !== chartKey) return;
     const chartGroup = groups.activeTabGroup.viewColumn;
     if (commands.includes('workbench.action.focusLeftGroupWithoutWrap')) {
       await vscode.commands.executeCommand('workbench.action.focusLeftGroupWithoutWrap');

@@ -22,7 +22,7 @@ import * as path from 'node:path';
 
 import * as vscode from 'vscode';
 
-import { canonicalChartKey } from '../chart/chartKey';
+import { canonicalChartKey, chartScript, setChartScript } from '../chart/chartKey';
 import type { ChartDebugPosition } from '@pynesys/pyne-ui/chart';
 import type { ChartManager } from '../chart/chartPanel';
 import type { LivePickRequest } from '../data/symbolBrowserPanel';
@@ -104,6 +104,8 @@ interface PreparedScript {
   /** The runnable .py (a Pine source's compiled output). */
   scriptPath: string;
   workdir: string;
+  /** The file the user ran: the `.pine`, or a `.py` run directly. */
+  sourcePath: string;
   /** The user's source path — the chart key this run streams to (Part B). */
   chartKey: string;
 }
@@ -537,6 +539,7 @@ export class RunService {
       this.chartManager?.reveal(chartKey);
       return;
     }
+    setChartScript(this.context, chartKey, doc.uri.fsPath);
 
     const rememberedData = getRememberedData(this.context, workdir, chartKey);
     const dataPath = rememberedData
@@ -578,7 +581,7 @@ export class RunService {
 
   /** Re-pick the chart's source in the mode it was opened in. */
   async reselectChartData(chartKey: string, live: boolean): Promise<void> {
-    const uri = vscode.Uri.file(chartKey);
+    const uri = this.chartScriptUri(chartKey);
     const doc = await vscode.workspace.openTextDocument(uri).then(
       (d) => d,
       () => undefined
@@ -654,6 +657,10 @@ export class RunService {
     });
   }
 
+  private chartScriptUri(chartKey: string): vscode.Uri {
+    return vscode.Uri.file(chartScript(this.context, chartKey));
+  }
+
   /** Re-run a visible script chart after something its result depends on
    * changed (input TOML saved, bound OHLCV data re-picked). With `keepLive`, a
    * live chart streaming to it restarts as a live chart. */
@@ -679,10 +686,10 @@ export class RunService {
       return;
     }
     if (live) {
-      await this.runLive(vscode.Uri.file(chartKey));
+      await this.runLive(this.chartScriptUri(chartKey));
       return;
     }
-    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(chartKey));
+    const doc = await vscode.workspace.openTextDocument(this.chartScriptUri(chartKey));
     await this.runDocument(doc);
   }
 
@@ -702,7 +709,7 @@ export class RunService {
     await this.drainActiveRun();
     return () => {
       if (this.activeRun || this.startPending || !this.chartManager?.hasOpenChart(chartKey)) return;
-      void this.runLive(vscode.Uri.file(chartKey));
+      void this.runLive(this.chartScriptUri(chartKey));
     };
   }
 
@@ -749,7 +756,7 @@ export class RunService {
       ...target,
       provider: withTimeframe(target.provider, picked),
     });
-    await this.runLive(vscode.Uri.file(chartKey));
+    await this.runLive(this.chartScriptUri(chartKey));
   }
 
   private async pickLive(
@@ -983,7 +990,7 @@ export class RunService {
   ): Promise<PreparedRun | undefined> {
     const script = await this.prepareScript(doc);
     if (!script) return undefined;
-    const { pythonBin, scriptPath, workdir, chartKey: sourceKey } = script;
+    const { pythonBin, scriptPath, sourcePath, workdir, chartKey: sourceKey } = script;
 
     // Data is bound to the user's source file, folded onto the canonical chart
     // key (a .pine and its compiled .py share one chart + one data binding), so
@@ -1011,7 +1018,7 @@ export class RunService {
       security = resolved;
     }
 
-    return { pythonBin, scriptPath, data, workdir, chartKey: sourceKey, security };
+    return { pythonBin, scriptPath, sourcePath, data, workdir, chartKey: sourceKey, security };
   }
 
   /**
@@ -1100,7 +1107,13 @@ export class RunService {
       this.output.appendLine('Run stopped: no Pyne workdir resolved.');
       return undefined;
     }
-    return { pythonBin, scriptPath, workdir, chartKey: canonicalChartKey(doc.uri.fsPath) };
+    return {
+      pythonBin,
+      scriptPath,
+      sourcePath: doc.uri.fsPath,
+      workdir,
+      chartKey: canonicalChartKey(doc.uri.fsPath),
+    };
   }
 
   /**
@@ -1599,6 +1612,7 @@ export class RunService {
   private async executeRun(opts: {
     pythonBin: string;
     scriptPath: string;
+    sourcePath: string;
     data?: string;
     live?: LiveTarget;
     workdir: string;
@@ -1615,6 +1629,7 @@ export class RunService {
     const chartKey = opts.chartKey;
     // A real run owns the chart: stop any data-only preview streaming to it.
     this.supersedePreview(chartKey);
+    setChartScript(this.context, chartKey, opts.sourcePath);
     this.activeChartKey = chartKey;
     this.activeRunIsDebug = opts.debug !== undefined;
     this.live = opts.live

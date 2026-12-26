@@ -28,6 +28,31 @@ export function canonicalChartKey(fsPath: string): string {
   return fsPath;
 }
 
+/** Workspace-state map of chart key -> the file its chart shows, where that is not the key. */
+const CHART_SCRIPTS_KEY = 'pyneide.chartScripts';
+
+/**
+ * Remember which file of a script pair its chart shows: the `.pine`, or the `.py` that was
+ * run or opened directly and must not be compiled again from the `.pine`.
+ */
+export function setChartScript(
+  context: vscode.ExtensionContext,
+  chartKey: string,
+  scriptPath: string
+): void {
+  const scripts = { ...context.workspaceState.get<Record<string, string>>(CHART_SCRIPTS_KEY, {}) };
+  if ((scripts[chartKey] ?? chartKey) === scriptPath) return;
+  if (scriptPath === chartKey) delete scripts[chartKey];
+  else scripts[chartKey] = scriptPath;
+  void context.workspaceState.update(CHART_SCRIPTS_KEY, scripts);
+}
+
+/** The file a script chart's settings, source and re-runs belong to. */
+export function chartScript(context: vscode.ExtensionContext, chartKey: string): string {
+  const script = context.workspaceState.get<Record<string, string>>(CHART_SCRIPTS_KEY, {})[chartKey];
+  return script && fs.existsSync(script) ? script : chartKey;
+}
+
 /**
  * The canonical chart keys currently backed by an open editor tab (either the
  * `.pine` or its compiled `.py` counts).
