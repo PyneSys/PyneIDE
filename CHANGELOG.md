@@ -24,6 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   belong to the previous trading day.
 - The date of a daily bar in the chart, the data window, the trade list and the data file lists is
   its trading day, not the evening the session opened.
+- A bar without a high or a low no longer leaves the whole chart empty: it is a gap, and the legend
+  says n/a for the missing prices.
+- The chart's A (auto fit) button lights up as soon as a double-click on the price scale turns auto
+  fit back on, not only at the next scroll.
 
 ## [1.1.2] - 2026-12-16
 
