@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Biquote's daily and 4-hour bars follow the market's trading day, as on TradingView: a forex day
+  runs from 17:00 to 17:00 New York, a week has five daily bars, and Sunday evening is part of
+  Monday. They were cut at midnight UTC. Download existing Biquote daily and 4-hour data again.
+- The Biquote plugin needs PyneCore 6.18.2 or newer.
+
+### Added
+
+- Biquote's US shares.
+
+### Fixed
+
+- Daily values of Biquote symbols that trade overnight, `request.security()` included, no longer
+  belong to the previous trading day.
+- The date of a daily bar in the chart, the data window, the trade list and the data file lists is
+  its trading day, not the evening the session opened.
+
 ## [1.1.2] - 2026-12-16
 
 ### Changed

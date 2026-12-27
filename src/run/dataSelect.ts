@@ -13,6 +13,7 @@ import {
   ProviderServiceError,
   type DownloadResult,
 } from '../data/providerService';
+import { barDate } from '../data/barDate';
 import { parseSymInfo, readOhlcvStats } from '../data/syminfo';
 import { SymbolBrowserPanel } from '../data/symbolBrowserPanel';
 import { execChecked } from '../env/exec';
@@ -57,6 +58,8 @@ function listOhlcv(dataDir: string): { name: string; mtime: number }[] {
 
 function describeData(dataDir: string, name: string): string | undefined {
   const parts: string[] = [];
+  let period: string | undefined;
+  let timezone: string | undefined;
   // The sidecar .toml starts with simple key = "value" lines; a cheap regex
   // scrape gives symbol + timeframe without a TOML parser.
   try {
@@ -64,7 +67,8 @@ function describeData(dataDir: string, name: string): string | undefined {
     const get = (key: string): string | undefined =>
       new RegExp(`^${key}\\s*=\\s*"([^"]*)"`, 'm').exec(head)?.[1];
     const ticker = get('ticker');
-    const period = get('period');
+    period = get('period');
+    timezone = get('timezone');
     if (ticker) parts.push(period ? `${ticker} @ ${period}` : ticker);
   } catch {
     // Coverage is available even without a syminfo sidecar.
@@ -72,9 +76,7 @@ function describeData(dataDir: string, name: string): string | undefined {
   try {
     const stats = readOhlcvStats(path.join(dataDir, `${name}.ohlcv`));
     if (stats.firstTs !== undefined && stats.lastTs !== undefined) {
-      const first = new Date(stats.firstTs).toISOString().slice(0, 10);
-      const last = new Date(stats.lastTs).toISOString().slice(0, 10);
-      parts.push(`${first} -> ${last}`);
+      parts.push(`${barDate(stats.firstTs, period, timezone)} -> ${barDate(stats.lastTs, period, timezone)}`);
     }
   } catch {
     // Keep the symbol description when the binary cannot be read.

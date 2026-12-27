@@ -6,6 +6,11 @@ Biquote download from it: the older bars come from the CDN, the newest ones from
 Biquote as usual. This is a PyneIDE feature; the Biquote plugin knows nothing
 about it.
 
+The CDN keeps the bars as Biquote cuts them, on the UTC clock. The plugin builds its
+4-hour and daily bars by the trading day instead, as TradingView does, so the CDN's
+records go through the plugin's own rules (``pynecore_biquote.grid``) before they are
+stored: the prefilled part and the plugin's part of a file follow one calendar.
+
 The number of bars is decided by the IDE host (see ``src/data/extendedHistory.ts``)
 and passed in as ``extended_history_bars``.
 """
@@ -25,6 +30,11 @@ HISTORY_CDN = "https://ohlcv.pynesys.io"
 EXTENDED_PROVIDER = "biquote"
 
 _RECORD = struct.Struct("<6d")  # open time (Unix s), open, high, low, close, volume
+
+HOURLY = "1h"
+HOURLY_BARS_MOST = 25_000
+"""The most hourly records a download reads to build longer bars from (1.2 MB); older
+ones come from the CDN's own bars of the timeframe."""
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +81,41 @@ def fetch_tail(symbol: str, timeframe: str, bars: int, timeout: float = 30.0) ->
     assert len(data) % _RECORD.size == 0, f"Truncated history file: {len(data)} bytes"
     records = [_RECORD.unpack_from(data, offset) for offset in range(0, len(data), _RECORD.size)]
     return HistoryTail(records=records[-bars:], total=total_bytes // _RECORD.size)
+
+
+def fetch_bars(provider: Any, bars: int,
+               fetch: Callable[[str, str, int], HistoryTail | None]) -> HistoryTail | None:
+    """The newest closed bars of the CDN history, stamped as the provider stamps its own.
+
+    :param provider: A Biquote provider instance bound to a symbol and timeframe.
+    :param bars: The most bars to return.
+    :param fetch: The CDN reader.
+    :return: The bars, or None if the CDN has no history for the pair.
+    """
+    if not hasattr(provider, "bar_grid"):  # A plugin that stores Biquote's own bars
+        return fetch(provider.symbol, provider.xchg_timeframe, bars)
+    from pynecore_biquote.grid import SessionGrid, build_bars, join_history
+    from pynecore_biquote.rest import RestBar
+
+    def bars_of(tail: HistoryTail | None) -> list[Any]:
+        return [RestBar(int(record[0] * 1000), *record[1:], False) for record in tail.records] if tail else []
+
+    grid = provider.bar_grid()
+    if isinstance(grid, SessionGrid):
+        # The CDN's weeks have a sixth daily bar, Sunday evening's
+        own = fetch(provider.symbol, provider.xchg_timeframe, bars * 6 // 5 + 1 if grid.daily else bars)
+        if own is None:
+            return None
+        hourly = fetch(provider.symbol, HOURLY, min(bars * (24 if grid.daily else 4), HOURLY_BARS_MOST))
+        built = join_history(bars_of(hourly), bars_of(own), grid)
+    else:
+        own = fetch(provider.symbol, provider.xchg_timeframe, bars)
+        if own is None:
+            return None
+        built = build_bars(bars_of(own), grid)
+    if built and built[-1].is_open:  # The provider completes it
+        built.pop()
+    return HistoryTail(records=[(bar.timestamp / 1000, *bar[1:6]) for bar in built[-bars:]], total=own.total)
 
 
 def install_prefill(provider: Any, bars: int,
@@ -142,7 +187,7 @@ def _prefilled_download(provider: Any, original: Callable[..., Any], bars: int,
     logged and the download continues with the provider alone.
     """
     try:
-        tail = fetch(provider.symbol, provider.xchg_timeframe, bars)
+        tail = fetch_bars(provider, bars, fetch)
     except Exception as exc:  # The CDN is an extra: never fail the download on it
         logger.warning("Extended history is unavailable for %s %s: %s",
                        provider.symbol, provider.xchg_timeframe, exc)

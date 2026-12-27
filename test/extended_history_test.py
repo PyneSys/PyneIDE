@@ -3,6 +3,7 @@
 Run with a Python that has pynecore: ``python test/extended_history_test.py``.
 """
 from datetime import UTC, datetime
+from importlib.util import find_spec
 from pathlib import Path
 import sys
 import unittest
@@ -130,6 +131,50 @@ class PrefillTests(unittest.TestCase):
         self.assertEqual([c.timestamp // 1000 for c in provider.saved],
                          [t * HOUR for t in range(100, 111)])
         self.assertNotIn('save_ohlcv_data', vars(provider))
+
+
+@unittest.skipUnless(find_spec('pynecore_biquote') and find_spec('pynecore_biquote.grid'),
+                     'needs the Biquote plugin')
+class TradingDayTests(unittest.TestCase):
+    """The CDN's UTC bars become the plugin's trading days."""
+
+    @staticmethod
+    def fetch_from(records: dict[str, list]):
+        def fetch(_symbol, timeframe, bars):
+            return HistoryTail(records=records[timeframe][-bars:], total=len(records[timeframe]))
+        return fetch
+
+    @staticmethod
+    def provider(symbol: str, timeframe: str):
+        from pynecore_biquote.config import BiquoteConfig
+        from pynecore_biquote.provider import Biquote
+        return Biquote(symbol=symbol, timeframe=timeframe, config=BiquoteConfig())
+
+    def stamps(self, tail) -> list[str]:
+        return [f'{naive(r[0]):%a %m-%d %H:%M}' for r in tail.records]
+
+    def test_a_forex_day_is_built_from_hours_and_sunday_joins_monday(self):
+        at = lambda text: datetime.fromisoformat(text).replace(tzinfo=UTC).timestamp()
+        days = [record(at(f'2026-12-{day}')) for day in ('11', '13', '14', '15', '16')]
+        hours = [record(t) for t in range(int(at('2026-12-14T22:00')), int(at('2026-12-16T10:00')), HOUR)]
+        tail = extended_history.fetch_bars(self.provider('EURUSD', '1D'), 5000,
+                                           self.fetch_from({'1d': days, '1h': hours}))
+        # Wednesday's day is not over: the provider brings it
+        self.assertEqual(self.stamps(tail), ['Thu 12-10 22:00', 'Sun 12-13 22:00', 'Mon 12-14 22:00'])
+        self.assertEqual([r[5] for r in tail.records], [10.0, 20.0, 240.0])
+
+    def test_the_limit_counts_the_built_bars(self):
+        at = datetime(2026, 12, 14, 22, tzinfo=UTC).timestamp()
+        hours = [record(at + n * HOUR) for n in range(72)]
+        days = [record(at + 2 * HOUR + n * 24 * HOUR) for n in range(3)]
+        tail = extended_history.fetch_bars(self.provider('EURUSD', '1D'), 2,
+                                           self.fetch_from({'1d': days, '1h': hours}))
+        self.assertEqual(self.stamps(tail), ['Tue 12-15 22:00', 'Wed 12-16 22:00'])
+
+    def test_a_share_day_starts_at_the_exchange_open(self):
+        day = datetime(2026, 12, 23, tzinfo=UTC).timestamp()
+        tail = extended_history.fetch_bars(self.provider('NVDA', '1D'), 5000, self.fetch_from({'1d': [record(day)]}))
+        self.assertEqual(self.stamps(tail), ['Wed 12-23 14:30'])
 
 
 if __name__ == '__main__':

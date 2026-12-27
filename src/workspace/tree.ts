@@ -14,6 +14,7 @@ import * as vscode from 'vscode';
 import { canonicalChartKey } from '../chart/chartKey';
 import type { ChartManager } from '../chart/chartPanel';
 import { dashboardStem, isDashboardFile } from '../dashboard/model';
+import { barDate } from '../data/barDate';
 import { OhlcvEditorProvider } from '../data/ohlcvEditor';
 import { buildOutputPreview, resolveOutputPair } from '../data/outputPreview';
 import { parseSymInfo, readOhlcvStats } from '../data/syminfo';
@@ -122,11 +123,6 @@ interface DataMeta {
   label: string;
   description?: string;
   tooltip?: string;
-}
-
-/** Format a unix-milliseconds timestamp as `YYYY-MM-DD`. */
-function fmtDate(tsMs: number): string {
-  return new Date(tsMs).toISOString().slice(0, 10);
 }
 
 /** Human-readable byte size (KB/MB), matching a data-file feel. */
@@ -538,11 +534,13 @@ export class PyneWorkspaceProvider implements vscode.TreeDataProvider<PyneNode> 
     let period: string | undefined;
     let broker: string | undefined;
     let provider: string | undefined;
+    let timezone: string | undefined;
     try {
       const tomlPath = fsPath.replace(/\.ohlcv$/i, '.toml');
       const sym = parseSymInfo(fs.readFileSync(tomlPath, 'utf8'));
       ticker = sym.symbol.ticker;
       period = sym.symbol.period;
+      timezone = sym.symbol.timezone;
       broker = sym.symbol.prefix || undefined;
       provider = providerName(sym.provider);
     } catch {
@@ -564,7 +562,7 @@ export class PyneWorkspaceProvider implements vscode.TreeDataProvider<PyneNode> 
     try {
       const stats = readOhlcvStats(fsPath);
       if (stats.firstTs !== undefined && stats.lastTs !== undefined) {
-        const range = `${fmtDate(stats.firstTs)} -> ${fmtDate(stats.lastTs)}`;
+        const range = `${barDate(stats.firstTs, period, timezone)} -> ${barDate(stats.lastTs, period, timezone)}`;
         parts.push(range);
         tooltipLines.push(range);
       }
