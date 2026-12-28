@@ -142,7 +142,7 @@ export class PyneApiClient {
     return response;
   }
 
-  /** Log status, body size and proxy-relevant headers (never the query string, which carries the token). */
+  /** Log status, body size and proxy-relevant headers (never the query string). */
   private logResponse(method: 'GET' | 'POST', path: string, res: HttpResponse): void {
     const relevant = DIAGNOSTIC_HEADERS.filter((k) => res.headers[k] !== undefined)
       .map((k) => `${k}=${String(res.headers[k])}`)
@@ -318,11 +318,10 @@ export class PyneApiClient {
 
   /** Server-side token verification (also works before storing the key). */
   async verifyToken(token: string): Promise<TokenVerification> {
-    const res = await this.request(
-      'GET',
-      `/auth/verify-token?token=${encodeURIComponent(token)}`,
-      { auth: false }
-    );
+    const res = await this.request('GET', '/auth/verify-token', {
+      auth: false,
+      extraHeaders: { Authorization: `Bearer ${token}` },
+    });
     if (res.status !== 200) {
       return {
         valid: false,
