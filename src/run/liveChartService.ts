@@ -210,6 +210,7 @@ export class LiveChartService implements vscode.Disposable {
     if (this.paused.has(chart.env.pythonBin)) return;
     const launch = (this.launches.get(chartKey) ?? 0) + 1;
     this.launches.set(chartKey, launch);
+    this.chartManager.setLoading(chartKey, true);
 
     const target = chart.target;
     this.output.appendLine(`--- Live chart: ${target.provider} (workdir: ${chart.env.workdir})`);

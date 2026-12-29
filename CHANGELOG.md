@@ -23,6 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Style tab in the settings form, for a script and for a script of a dashboard: the colors, opacity,
   line width, line style and visibility of every plot, the shapes' glyph and place, the levels of
   horizontal lines, and the precision of the values. The chart redraws without a new run.
+- A chart shows a spinner while it starts and loads its history, in a dashboard and in a tab of its own.
+- A script added to a dashboard chart is in the chart's legend at once, with a spinner in place of its
+  values until it has loaded.
 
 ### Fixed
 

@@ -1689,6 +1689,7 @@ export class RunService {
     this.barsTotal = 0;
     this.robustnessPhase = undefined;
     this.setRunActive(true);
+    this.chartManager?.setLoading(chartKey, true);
 
     // No progress notification on purpose: the status bar item carries the
     // bar counter (and opens the control menu), the chart shows the stream.

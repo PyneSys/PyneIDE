@@ -134,11 +134,11 @@ function fixture(t) {
   });
   const service = new module.exports.RunService(context, { ensureReady: async () => 'python' }, {});
   service.attachChart({
-    onEvent() {}, onFinished() {}, setDebugPosition() {}, reconcile() {},
+    onEvent() {}, onFinished() {}, setLoading() {}, setDebugPosition() {}, reconcile() {},
     closeChart: (key) => closedCharts.push(key),
   });
   const liveCharts = new module.exports.LiveChartService(context, {
-    openLiveChart() {}, onEvent() {}, closeChart: (key) => closedCharts.push(key),
+    openLiveChart() {}, setLoading() {}, onEvent() {}, closeChart: (key) => closedCharts.push(key),
   }, channel, undefined, undefined, {
     async start(options) {
       return {

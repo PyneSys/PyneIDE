@@ -83,6 +83,8 @@ export class ChartPanel {
   private debugPosition: ChartDebugPosition | undefined;
   private breakpointTargets: ChartBreakpointTarget[] = [];
   private breakpointSelectionLabel: string | undefined;
+  /** The chart's run is starting, or a live one loads its history. */
+  private loading = false;
   /** Host-side stream snapshot; survives the webview being closed so reopening
    * replays the same chart. */
   private readonly stream = new ChartStream();
@@ -137,6 +139,13 @@ export class ChartPanel {
     this.post({ type: 'styles', styles: { '': this.styles.style(this.chartKey) } });
   }
 
+  /** Show or hide the chart's loading spinner. */
+  setLoading(loading: boolean): void {
+    if (loading === this.loading) return;
+    this.loading = loading;
+    this.post({ type: 'loading', loading });
+  }
+
   setDebugPosition(position: ChartDebugPosition | undefined): void {
     this.debugPosition = position;
     this.post({ type: 'debugPosition', position });
@@ -183,8 +192,11 @@ export class ChartPanel {
         : event;
       this.reveal();
       for (const message of this.stream.apply(start)) this.post(message);
+      // A backtest's bars show how far it is; a live chart's wait for its history
+      this.setLoading(event.live !== undefined);
       return;
     }
+    if (event.e === 'live' || event.e === 'end' || event.e === 'error') this.setLoading(false);
     if (!isChartEvent(event)) return;
     for (const message of applyWithinLimit(this.stream, event)) this.post(message);
   }
@@ -243,6 +255,7 @@ export class ChartPanel {
         this.post({ type: 'colorScheme', scheme: readColorScheme() });
         this.pushStyle();
         this.replayFromSnapshot();
+        this.post({ type: 'loading', loading: this.loading });
         this.post({ type: 'breakpoints', targets: this.breakpointTargets });
         this.post({ type: 'debugPosition', position: this.debugPosition });
         if (this.breakpointSelectionLabel) {
@@ -453,8 +466,14 @@ export class ChartManager implements RunListener {
     this.panelFor(chartKey).handleEvent(event);
   }
 
-  onFinished(_chartKey: string): void {
-    // The 'end' event already closed out the chart state.
+  onFinished(chartKey: string): void {
+    // The 'end' event closed out the chart state; a run that died sent none
+    this.setLoading(chartKey, false);
+  }
+
+  /** Show or hide the loading spinner of a chart that is open. */
+  setLoading(chartKey: string, loading: boolean): void {
+    this.panels.get(chartKey)?.setLoading(loading);
   }
 
   /** Whether this script's chart tab is currently open. */

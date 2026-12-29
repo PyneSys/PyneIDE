@@ -1018,7 +1018,7 @@ class ChartRun {
   ) {}
 
   view(): DashboardViewChart {
-    return { state: this.state, message: this.message };
+    return { state: this.state, message: this.message, empty: !this.stream.snap?.bars.length };
   }
 
   /** The script's name in the Layers menu: its title and the inputs the
