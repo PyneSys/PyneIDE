@@ -81,11 +81,30 @@ function copyPyright() {
  * The chart page comes built from PyneUI (klinecharts inlined); the chart panel
  * and the dashboard load it from dist like the bundles built here.
  */
+const chartPage = {
+  source: () => createRequire(import.meta.url).resolve('@pynesys/pyne-ui/chart/chart.js'),
+  target: path.resolve('dist/chart-webview.js'),
+};
+
 function copyChartPage() {
-  const require = createRequire(import.meta.url);
-  const page = require.resolve('@pynesys/pyne-ui/chart/chart.js');
-  fs.mkdirSync(path.resolve('dist'), { recursive: true });
-  fs.copyFileSync(page, path.resolve('dist/chart-webview.js'));
+  fs.mkdirSync(path.dirname(chartPage.target), { recursive: true });
+  fs.copyFileSync(chartPage.source(), chartPage.target);
+}
+
+/**
+ * Copies the chart page again whenever PyneUI is updated. Polls the path, since
+ * npm replaces the whole package directory, which a watcher of the file loses.
+ */
+function watchChartPage() {
+  const source = chartPage.source();
+  fs.watchFile(source, { interval: 1000 }, (now, before) => {
+    // Missing while npm installs; the next poll after that reports it again
+    if (!now.mtimeMs || (now.mtimeMs === before.mtimeMs && now.size === before.size)) return;
+    fs.copyFile(source, chartPage.target, (error) => {
+      if (error) console.error(`[ERROR] The chart page was not copied: ${error.message}`);
+      else console.log('[watch] chart page copied');
+    });
+  });
 }
 
 const watchMarkerPlugin = {
@@ -314,6 +333,7 @@ if (smoke) {
     await symbolBrowserCtx.watch();
     await symbolMapCtx.watch();
     await pluginsCtx.watch();
+    watchChartPage();
     console.log('esbuild: watching...');
   } else {
     await ctx.rebuild();
