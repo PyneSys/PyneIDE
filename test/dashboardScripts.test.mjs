@@ -206,6 +206,7 @@ test('a changed script starts again once its old run is over; the others go on',
   assert.equal(d.launched[0].cancelled, false);
   assert.equal(d.launched[1].cancelled, true);
   assert.equal(d.launched.length, 2, 'the old run still writes the output files');
+  assert.equal(d.cell().scripts.map((s) => s.state).join(), 'running,loading');
   // The stopped script no longer holds the candles back
   d.launched[0].send(bars(3, 4, 100));
   d.candles[0].send(bars(3, 4));
@@ -294,6 +295,7 @@ test('another symbol, a restart and a failed chart start everything again', asyn
   d.candles[2].exit(1);
   await settle();
   assert.equal(d.cell().state, 'error');
+  assert.equal(d.cell().scripts[0].state, 'error', 'a script of a stopped chart does not load');
   await d.edit([{ id: 'a', length: 2 }], 'ccxt:BINANCE:ETH/USDT@1');
   assert.equal(d.candles.length, 4);
 });

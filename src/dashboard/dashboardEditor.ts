@@ -1079,7 +1079,10 @@ class ChartRun {
       state: this.state,
       message: this.message,
       scripts: this.config.scripts.map((s) => {
-        const st = this.scriptStates.get(s.id) ?? { state: 'loading' as const };
+        // Without its candles a script does not load
+        const st = this.scriptStates.get(s.id) ?? (this.state === 'error'
+          ? { state: 'error' as const, message: 'The chart is stopped' }
+          : { state: 'loading' as const });
         return { id: s.id, label: this.scriptLabel(s), state: st.state, message: st.message };
       }),
       addScriptBlocked: indicatorBlocked && strategyBlocked ? 'This chart runs as many scripts as it can.' : undefined,
