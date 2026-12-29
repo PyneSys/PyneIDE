@@ -13,10 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs from 17:00 to 17:00 New York, a week has five daily bars, and Sunday evening is part of
   Monday. They were cut at midnight UTC. Download existing Biquote daily and 4-hour data again.
 - The Biquote plugin needs PyneCore 6.18.2 or newer.
+- Every script of a dashboard chart that does not draw on the candles gets a pane and a scale of its own.
+- Plots without a color, or with Pine's default blue, take different colors when several share a pane:
+  the first is blue, the next ones follow a list. A blue fill goes with its lines.
 
 ### Added
 
 - Biquote's US shares.
+- A Style tab in the settings form, for a script and for a script of a dashboard: the colors, opacity,
+  line width, line style and visibility of every plot, the shapes' glyph and place, the levels of
+  horizontal lines, and the precision of the values. The chart redraws without a new run.
 
 ### Fixed
 
@@ -26,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its trading day, not the evening the session opened.
 - A bar without a high or a low no longer leaves the whole chart empty: it is a gap, and the legend
   says n/a for the missing prices.
+- A fill stays on the chart when its first plot is hidden with `display.none`.
 - The chart's A (auto fit) button lights up as soon as a double-click on the price scale turns auto
   fit back on, not only at the next scroll.
 

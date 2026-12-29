@@ -6,6 +6,7 @@ import * as vscode from 'vscode';
 import { PineAccessPanel } from './api/accessPanel';
 import { AuthService } from './api/auth';
 import { ChartManager } from './chart/chartPanel';
+import { ScriptStyles } from './chart/scriptStyles';
 import { CompileService } from './compile/service';
 import { OhlcvEditorProvider } from './data/ohlcvEditor';
 import { buildOhlcvPreview } from './data/ohlcvPreview';
@@ -185,7 +186,9 @@ export function activate(context: vscode.ExtensionContext): void {
   profileView.register();
   runService.setProfileView(profileView);
   registerPyneDebug(context, runService);
-  const chartManager = new ChartManager(context);
+  const scriptStyles = new ScriptStyles(context.workspaceState);
+  context.subscriptions.push(scriptStyles);
+  const chartManager = new ChartManager(context, scriptStyles);
   runService.attachChart(chartManager);
   const pickLiveTarget = (
     request: Parameters<typeof SymbolBrowserPanel.pickLive>[2],
@@ -316,6 +319,7 @@ export function activate(context: vscode.ExtensionContext): void {
     context,
     manager,
     output,
+    scriptStyles,
     (chartKey) => runService.rerunOpenChart(chartKey)
   );
   const dashboards = new DashboardEditorProvider({

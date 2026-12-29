@@ -5,7 +5,8 @@
  * options, min/max/step, group, tooltip) and each setting's declared default
  * come from the bridge's one-shot `--inspect-inputs` mode; current values come
  * from the sibling `<script>.toml` and are written back there on save,
- * preserving the rest of the file.
+ * preserving the rest of the file. The Style tab edits how the chart draws the
+ * plots it reported; a change there redraws the chart without a run.
  */
 import { trackInterpreter } from '../env/usage';
 import { spawn } from 'node:child_process';
@@ -14,8 +15,10 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 
 import { canonicalChartKey, openChartKeys } from '../chart/chartKey';
+import type { ScriptStyles } from '../chart/scriptStyles';
 import type { EnvManager } from '../env/manager';
 import { resolveWorkspaceWorkdir } from '../env/workdirConfig';
+import { sameValues } from './inputsMessages';
 import type {
   InputSpec,
   InputsInMessage,
@@ -24,12 +27,19 @@ import type {
   InputsTab,
   InputValue,
   PropertyState,
+  ScriptStyle,
+  StylePlot,
 } from './inputsMessages';
 
 const VIEW_TYPE = 'pyneide.inputsForm';
 
 function isInputValue(value: unknown): value is InputValue {
   return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+}
+
+/** The form's Style tab; none until the chart has reported the script's plots. */
+function styleOf(plots: StylePlot[] | undefined, value: ScriptStyle): InputsPayload['style'] {
+  return plots?.length ? { plots, value } : null;
 }
 
 interface InspectResult {
@@ -55,6 +65,7 @@ export class InputsViewManager {
     private readonly context: vscode.ExtensionContext,
     private readonly manager: EnvManager,
     private readonly output: vscode.OutputChannel,
+    private readonly styles: ScriptStyles,
     private readonly onDidSave?: (chartKey: string) => Promise<void>
   ) {}
 
@@ -117,7 +128,16 @@ export class InputsViewManager {
       { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [distRoot] }
     );
     this.panels.set(key, panel);
+    const plotsListener = this.styles.onDidChangePlots((chartKey) => {
+      if (chartKey !== key) return;
+      payload.style = styleOf(this.styles.plots(key), this.styles.style(key));
+      // The form stays on the tab the user has open
+      void panel.webview.postMessage({
+        type: 'data', payload: { ...payload, tab: undefined },
+      } satisfies InputsInMessage);
+    });
     panel.onDidDispose(() => {
+      plotsListener.dispose();
       if (this.panels.get(key) === panel) this.panels.delete(key);
     });
     panel.webview.html = this.html(panel.webview, distRoot);
@@ -128,6 +148,7 @@ export class InputsViewManager {
       inputs: inspect.inputs,
       values,
       properties: inspect.properties,
+      style: styleOf(this.styles.plots(key), this.styles.style(key)),
       tab,
       warning: inspect.warning,
     };
@@ -136,7 +157,20 @@ export class InputsViewManager {
       if (msg.type === 'ready') {
         void panel.webview.postMessage({ type: 'data', payload });
       } else if (msg.type === 'save') {
-        this.writeInputs(pythonBin, bridgeRoot, workdir.path, scriptPath, msg.values, msg.properties)
+        const restyled = msg.style !== undefined &&
+          JSON.stringify(msg.style) !== JSON.stringify(this.styles.style(key));
+        const styleOnly = restyled && sameValues(payload, msg.values, msg.properties);
+        const saveStyle = async (): Promise<void> => {
+          if (!restyled || !msg.style) return;
+          await this.styles.setStyle(key, msg.style);
+          payload.style = styleOf(this.styles.plots(key), msg.style);
+        };
+        const saveValues = async (): Promise<void> => {
+          if (styleOnly) return;
+          await this.writeInputs(pythonBin, bridgeRoot, workdir.path, scriptPath, msg.values, msg.properties);
+        };
+        saveStyle()
+          .then(saveValues)
           .then(() => {
             // A reloaded webview replays the payload, so it must hold what was saved.
             payload.values = msg.values;
@@ -147,8 +181,9 @@ export class InputsViewManager {
             payload.tab = undefined;
             void panel.webview.postMessage({ type: 'saved' });
             void vscode.window.showInformationMessage(
-              `PyneIDE: saved ${msg.properties ? 'settings' : 'inputs'} for ${displayName}.`
+              `PyneIDE: saved ${styleOnly ? 'the style' : msg.properties ? 'settings' : 'inputs'} for ${displayName}.`
             );
+            if (styleOnly) return;
             void this.onDidSave?.(key).catch((err: unknown) => {
               this.output.appendLine(
                 `Input-triggered chart refresh failed: ${err instanceof Error ? err.message : String(err)}`
@@ -178,10 +213,18 @@ export class InputsViewManager {
     title: string;
     inputs: Record<string, unknown>;
     settings: Record<string, unknown>;
-    save: (inputs: Record<string, unknown>, settings: Record<string, unknown>) => Promise<void>;
+    style: ScriptStyle;
+    /** The plots the dashboard's chart reported for the entry. */
+    plots: () => StylePlot[] | undefined;
+    onDidChangePlots: vscode.Event<void>;
+    save: (
+      inputs: Record<string, unknown>,
+      settings: Record<string, unknown>,
+      style: ScriptStyle
+    ) => Promise<void>;
   }): Promise<void> {
     const key = `dashboard:${request.key}`;
-    const source = JSON.stringify([request.inputs, request.settings]);
+    const source = JSON.stringify([request.inputs, request.settings, request.style]);
     const existing = this.panels.get(key);
     if (existing) {
       // A form of overrides the file no longer has would save the old ones back
@@ -239,7 +282,13 @@ export class InputsViewManager {
     );
     this.panels.set(key, panel);
     this.dashboardSources.set(key, source);
+    let style = request.style;
+    const plotsListener = request.onDidChangePlots(() => {
+      payload.style = styleOf(request.plots(), style);
+      void panel.webview.postMessage({ type: 'data', payload } satisfies InputsInMessage);
+    });
     panel.onDidDispose(() => {
+      plotsListener.dispose();
       if (this.panels.get(key) !== panel) return;
       this.panels.delete(key);
       this.dashboardSources.delete(key);
@@ -251,6 +300,7 @@ export class InputsViewManager {
       inputs: inspect.inputs,
       values,
       properties,
+      style: styleOf(request.plots(), style),
       warning: inspect.warning,
     };
     panel.webview.onDidReceiveMessage((msg: InputsOutMessage) => {
@@ -267,9 +317,14 @@ export class InputsViewManager {
       for (const [name, value] of Object.entries(msg.properties ?? {})) {
         if (ownProperties[name] !== value) settings[name] = value;
       }
-      request.save(inputs, settings)
+      const nextStyle = msg.style ?? style;
+      request.save(inputs, settings, nextStyle)
         .then(() => {
-          if (this.panels.get(key) === panel) this.dashboardSources.set(key, JSON.stringify([inputs, settings]));
+          style = nextStyle;
+          payload.style = styleOf(request.plots(), style);
+          if (this.panels.get(key) === panel) {
+            this.dashboardSources.set(key, JSON.stringify([inputs, settings, style]));
+          }
           payload.values = msg.values;
           for (const [name, value] of Object.entries(msg.properties ?? {})) {
             const state = payload.properties?.[name];

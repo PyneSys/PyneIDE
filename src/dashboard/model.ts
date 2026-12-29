@@ -28,6 +28,7 @@
  * id = "ema_fast"
  * path = "scripts/ema.py"
  * inputs = { length = 9 }
+ * style = { plots = { EMA = { linewidth = 2, colors = { "#2962FFFF" = "#FF6D00FF" } } } }
  *
  * [[charts.btc_1.drawings]]
  * tool = "segment"
@@ -74,6 +75,7 @@ import {
   type FibLevel,
   isDrawingColor,
   isDrawingDash,
+  type ScriptStyle,
 } from '@pynesys/pyne-ui/chart';
 
 export {
@@ -138,6 +140,8 @@ export interface DashboardScript {
   /** Script settings (decorator arguments), over the script's own
    * declarations; the script's `.toml` plays no part. */
   settings?: Record<string, unknown>;
+  /** How the chart draws the script's plots, over the script's own style. */
+  style?: ScriptStyle;
   /** A strategy also trades on the history (and carries that position live). */
   tradeOnHistory?: boolean;
 }
@@ -191,6 +195,15 @@ function optionalTable(value: unknown, where: string): Record<string, unknown> |
   return value;
 }
 
+/** A script's style: its tables are checked, the values in them are the chart's to read. */
+function parseStyle(raw: Record<string, unknown>, where: string): ScriptStyle {
+  for (const [id, plot] of Object.entries(optionalTable(raw.plots, `${where}.plots`) ?? {})) {
+    if (!isRecord(plot)) throw new DashboardFormatError(`${where}.plots.${id} must be a table`);
+    optionalTable(plot.colors, `${where}.plots.${id}.colors`);
+  }
+  return raw as ScriptStyle;
+}
+
 function parseScript(raw: unknown, where: string): DashboardScript {
   if (!isRecord(raw)) throw new DashboardFormatError(`${where} must be a table`);
   const id = requireString(raw.id, `${where}.id`);
@@ -202,6 +215,8 @@ function parseScript(raw: unknown, where: string): DashboardScript {
   if (inputs) script.inputs = inputs;
   const settings = optionalTable(raw.settings, `${where}.settings`);
   if (settings) script.settings = settings;
+  const style = optionalTable(raw.style, `${where}.style`);
+  if (style) script.style = parseStyle(style, `${where}.style`);
   if (raw.trade_on_history !== undefined) {
     if (typeof raw.trade_on_history !== 'boolean') {
       throw new DashboardFormatError(`${where}.trade_on_history must be true or false`);
@@ -425,6 +440,7 @@ function scriptToToml(s: DashboardScript): Record<string, unknown> {
   if (s.tradeOnHistory !== undefined) out.trade_on_history = s.tradeOnHistory;
   if (s.inputs && Object.keys(s.inputs).length) out.inputs = s.inputs;
   if (s.settings && Object.keys(s.settings).length) out.settings = s.settings;
+  if (s.style && Object.keys(s.style).length) out.style = s.style;
   return out;
 }
 

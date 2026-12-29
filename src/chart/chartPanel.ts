@@ -38,6 +38,7 @@ import {
 } from '@pynesys/pyne-ui/chart';
 import { chartScript, isChartablePath, openChartKeys } from './chartKey';
 import { applyWithinLimit } from './liveWindow';
+import type { ScriptStyles } from './scriptStyles';
 
 /** Chart appearance is a persisted user preference, not per-panel state: every
  * chart in every window follows this one setting. */
@@ -93,6 +94,7 @@ export class ChartPanel {
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly chartKey: string,
+    private readonly styles: ScriptStyles,
     private readonly onSelectData: (live: boolean) => void,
     private readonly onWebviewClosed?: () => void,
     private readonly onViewStateChanged?: (active: boolean) => void,
@@ -128,6 +130,11 @@ export class ChartPanel {
 
   setColorScheme(scheme: ColorSchemeId): void {
     this.post({ type: 'colorScheme', scheme });
+  }
+
+  /** Redraw the chart with the script's style of now. */
+  pushStyle(): void {
+    this.post({ type: 'styles', styles: { '': this.styles.style(this.chartKey) } });
   }
 
   setDebugPosition(position: ChartDebugPosition | undefined): void {
@@ -234,6 +241,7 @@ export class ChartPanel {
         this.post({ type: 'candleStyle', style: readCandleStyle() });
         this.post({ type: 'priceScale', scale: readPriceScale() });
         this.post({ type: 'colorScheme', scheme: readColorScheme() });
+        this.pushStyle();
         this.replayFromSnapshot();
         this.post({ type: 'breakpoints', targets: this.breakpointTargets });
         this.post({ type: 'debugPosition', position: this.debugPosition });
@@ -251,6 +259,10 @@ export class ChartPanel {
       }
       case 'selectData':
         this.onSelectData(this.stream.snap?.start.live !== undefined);
+        break;
+      case 'styleTargets':
+        // A chart of one script reports its plots without a script id
+        this.styles.setPlots(this.chartKey, msg.targets[''] ?? []);
         break;
       case 'selectTimeframe':
         if (msg.timeframe === undefined || typeof msg.timeframe === 'string') {
@@ -370,8 +382,9 @@ export class ChartManager implements RunListener {
    * while a run/preview/debug is streaming to it. */
   isPinned: ((chartKey: string) => boolean) | undefined;
 
-  constructor(private readonly context: vscode.ExtensionContext) {
+  constructor(private readonly context: vscode.ExtensionContext, private readonly styles: ScriptStyles) {
     context.subscriptions.push(
+      styles.onDidChangeStyle((chartKey) => this.panels.get(chartKey)?.pushStyle()),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration(CANDLE_STYLE_SETTING)) {
           const style = readCandleStyle();
@@ -485,6 +498,7 @@ export class ChartManager implements RunListener {
       panel = new ChartPanel(
         this.context,
         filePath,
+        this.styles,
         () => {},
         () => this.retirePreview(filePath),
         (active) => this.updateActiveChart(filePath, active)
@@ -514,6 +528,7 @@ export class ChartManager implements RunListener {
       panel = new ChartPanel(
         this.context,
         chartKey,
+        this.styles,
         () => {},
         () => {
           if (this.dataPreviews.has(chartKey)) this.retirePreview(chartKey);
@@ -597,6 +612,7 @@ export class ChartManager implements RunListener {
     return new ChartPanel(
       this.context,
       chartKey,
+      this.styles,
       (live) => this.onSelectData?.(chartKey, live),
       onWebviewClosed,
       (active) => this.updateActiveChart(chartKey, active),

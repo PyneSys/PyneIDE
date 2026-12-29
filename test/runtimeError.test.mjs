@@ -154,7 +154,9 @@ function fixture(t) {
   return {
     root, script, markers, notices, opened, logs, commands, closedCharts, state, picks, browsers,
     attachChartPicker(pickLiveTarget, start) {
-      const chart = new module.exports.ChartManager(context);
+      const chart = new module.exports.ChartManager(context, {
+        style: () => ({}), setPlots() {}, onDidChangeStyle() {},
+      });
       service.attachChart(chart);
       service.resolveOrInitWorkdir = async () => root;
       service.setPickLiveTarget(pickLiveTarget);

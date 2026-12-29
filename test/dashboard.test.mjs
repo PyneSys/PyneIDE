@@ -243,6 +243,31 @@ test('a chart opens a new window, or joins one; an emptied window goes', () => {
   assert.deepEqual(Object.keys(m.withLayout(again, 'window', undefined).windows), ['second', 'third']);
 });
 
+test('a script entry keeps its style, whatever its plots and colors are called', () => {
+  const style = {
+    precision: 2,
+    statusLine: false,
+    plots: {
+      'Fast MA "x"': { visible: false, colors: { '#2962FFFF': '#FF6D00FF', 'text:#FFFFFFFF': '#00000080' } },
+      Level: { price: 50.5, linewidth: 2, linestyle: 'dashed' },
+    },
+  };
+  const d = m.parseDashboard(FILE);
+  d.charts.btc_1.scripts[0].style = style;
+  const again = m.parseDashboard(m.serializeDashboard(d));
+  assert.deepEqual(plain(again.charts.btc_1.scripts[0].style), style);
+  assert.equal(again.charts.btc_1.scripts[1].style, undefined);
+  again.charts.btc_1.scripts[0].style = {};
+  assert.doesNotMatch(m.serializeDashboard(again), /style/);
+});
+
+test('a style that is not made of tables is refused with its place', () => {
+  const file = (style) => FILE.replace('inputs = { length = 9 }', `style = ${style}`);
+  assert.throws(() => m.parseDashboard(file('"red"')), /scripts.*\.style must be a table/);
+  assert.throws(() => m.parseDashboard(file('{ plots = { EMA = 1 } }')), /\.style\.plots\.EMA must be a table/);
+  assert.throws(() => m.parseDashboard(file('{ plots = { EMA = { colors = "red" } } }')), /EMA\.colors must be a table/);
+});
+
 test('removing a window removes its charts with it', () => {
   const d = m.parseDashboard(WINDOWS_FILE);
   const next = m.removeWindow(d, 'second');

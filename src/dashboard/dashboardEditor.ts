@@ -31,6 +31,8 @@ import {
   type ChartCellScript,
   type ChartInMessage,
   type ChartOutMessage,
+  type ScriptStyle,
+  type StylePlot,
   ChartStream,
   isChartEvent,
 } from '@pynesys/pyne-ui/chart';
@@ -126,7 +128,11 @@ export type EditDashboardInputs = (request: {
   title: string;
   inputs: Record<string, unknown>;
   settings: Record<string, unknown>;
-  save: (inputs: Record<string, unknown>, settings: Record<string, unknown>) => Promise<void>;
+  style: ScriptStyle;
+  /** The plots the chart reported for the script; none before its history is in. */
+  plots: () => StylePlot[] | undefined;
+  onDidChangePlots: vscode.Event<void>;
+  save: (inputs: Record<string, unknown>, settings: Record<string, unknown>, style: ScriptStyle) => Promise<void>;
 }) => Promise<void>;
 
 export interface DashboardDeps {
@@ -421,6 +427,8 @@ class DashboardSession {
   private editQueue: Promise<void> = Promise.resolve();
   private readonly subscriptions: vscode.Disposable[] = [];
   private readonly distRoot: vscode.Uri;
+  /** A chart (its key) reported other plots for its scripts. */
+  readonly plotsChanged = new vscode.EventEmitter<string>();
 
   constructor(
     private readonly deps: DashboardDeps,
@@ -431,6 +439,7 @@ class DashboardSession {
     this.distRoot = vscode.Uri.joinPath(deps.context.extensionUri, 'dist');
     this.main = this.attach(undefined, panel);
     this.subscriptions.push(
+      this.plotsChanged,
       vscode.workspace.onDidChangeTextDocument((e) => {
         if (e.document === document && e.contentChanges.length) this.sync();
       })
@@ -718,7 +727,10 @@ class DashboardSession {
   postView(): void {
     if (this.disposed) return;
     for (const page of [this.main, ...this.windows.values()]) this.postPageView(page);
-    for (const run of this.charts.values()) run.postCell();
+    for (const run of this.charts.values()) {
+      run.postStyles();
+      run.postCell();
+    }
   }
 
   private postPageView(page: DashboardPage): void {
@@ -943,11 +955,17 @@ class DashboardSession {
       title: `${this.name} · ${key} · ${id}`,
       inputs: script.inputs ?? {},
       settings: script.settings ?? {},
-      save: (inputs, settings) => this.edit((d) => {
+      style: script.style ?? {},
+      plots: () => this.charts.get(key)?.stylePlots[id],
+      onDidChangePlots: (listener, thisArg, disposables) => this.plotsChanged.event((chart) => {
+        if (chart === key) listener.call(thisArg);
+      }, undefined, disposables),
+      save: (inputs, settings, style) => this.edit((d) => {
         const s = d.charts[key]?.scripts.find((x) => x.id === id);
         if (!s) throw new Error(`The dashboard has no script ${id} on chart ${key} any more.`);
         s.inputs = Object.keys(inputs).length ? inputs : undefined;
         s.settings = Object.keys(settings).length ? settings : undefined;
+        s.style = Object.keys(style).length ? style : undefined;
         return d;
       }),
     });
@@ -978,6 +996,10 @@ class DashboardSession {
 class ChartRun {
   private readonly stream = new ChartStream();
   private frameReady = false;
+  /** The scripts' styles the chart page has. */
+  private sentStyles: string | undefined;
+  /** What each script's plots let the user set, by script id, as the chart page reported it. */
+  stylePlots: Record<string, StylePlot[]> = {};
   /** Bumped on every (re)start: events of a superseded launch are dropped. */
   private generation = 0;
   private runs: CandleRun[] = [];
@@ -1041,6 +1063,16 @@ class ChartRun {
     if (this.frameReady) this.session.postChart(this.key, { type: 'cell', cell: this.cell() });
   }
 
+  /** Send the scripts' styles, unless the chart page has them. */
+  postStyles(): void {
+    if (!this.frameReady) return;
+    const styles = Object.fromEntries(this.config.scripts.map((s) => [s.id, s.style ?? {}]));
+    const sent = JSON.stringify(styles);
+    if (sent === this.sentStyles) return;
+    this.sentStyles = sent;
+    this.session.postChart(this.key, { type: 'styles', styles });
+  }
+
   pushChartSettings(): void {
     if (!this.frameReady) return;
     this.session.postChart(this.key, { type: 'candleStyle', style: readCandleStyle() });
@@ -1059,8 +1091,14 @@ class ChartRun {
       case 'ready':
         this.frameReady = true;
         this.pushChartSettings();
+        this.sentStyles = undefined;
+        this.postStyles();
         this.postCell();
         for (const message of this.stream.replay()) this.session.postChart(this.key, message);
+        break;
+      case 'styleTargets':
+        this.stylePlots = msg.targets;
+        this.session.plotsChanged.fire(this.key);
         break;
       case 'cell':
         this.session.onCellAction(this.key, msg.action).catch(reportEditError);

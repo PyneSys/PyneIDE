@@ -135,6 +135,10 @@ byte-for-byte as you wrote it while the settings stay diffable and committable. 
 field back. A `.pine` file and its compiled Python share one form, so it makes no
 difference which of the two you have open.
 
+The **Style** tab sets how the chart draws the script's plots: colors and opacity, line width
+and style, visibility, precision. Saving it redraws the chart without a run. The style is
+remembered per script in the workspace; a dashboard keeps its own in the dashboard file.
+
 ![The inputs form opens beside the script, the MA type is switched in a dropdown, and Save re-runs the chart](media/inputs.gif)
 
 *Switch a declared option, hit Save — the chart re-runs, the source stays byte-for-byte.*
