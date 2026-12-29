@@ -3,13 +3,14 @@
  * file's charts live, and edits the file when the user adds, removes or
  * rearranges something. The file stays the single source: every UI action is
  * written into it (and saved), and every change of it — from the UI or typed by
- * hand — is what restarts the charts it touched.
+ * hand — is what restarts the charts it touched. A change of a chart's scripts
+ * starts only the scripts it touched; the candles and the others keep running.
  *
  * A chart gets its candles from the workdir's candle process (`CandleServices`)
  * and runs one bridge per script (PyneCore runs one script per process);
- * `ChartComposer` merges them into the
- * one stream a chart iframe draws. The scripts start once the candles' history
- * is in, from its first bar, so every process runs on the same bars.
+ * `ChartFeed` merges them into the one stream a chart iframe draws. The scripts
+ * start once the candles' history begins, from its first bar, so every process
+ * runs on the same bars.
  */
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -29,6 +30,7 @@ import {
   type ChartCell,
   type ChartCellAction,
   type ChartCellScript,
+  type ChartEvent,
   type ChartInMessage,
   type ChartOutMessage,
   type ScriptStyle,
@@ -42,7 +44,7 @@ import type { CandleRun, CandleServices } from '../run/candleService';
 import { askTimeframe, offerLiveCoreUpdate, LIVE_UNSUPPORTED, type LiveChartEnv, type PickLiveTarget } from '../run/liveChartService';
 import { providerSymbol, providerTimeframe, withTimeframe } from '../run/liveTarget';
 import type { ProviderHubs } from '../run/providerHub';
-import { ChartComposer } from '@pynesys/pyne-ui/dashboard';
+import { ChartFeed, type ScriptFeed } from './chartFeed';
 import type {
   DashboardChartState,
   DashboardInMessage,
@@ -372,16 +374,22 @@ function fileStem(uri: vscode.Uri): string {
   return dashboardStem(path.basename(uri.fsPath));
 }
 
-/** What a chart runs: a change of it restarts the chart. */
-function chartSignature(chart: DashboardChart): string {
+/** What a chart's candles are: a change of it restarts the chart. */
+function candleSignature(chart: DashboardChart): string {
+  return JSON.stringify([chart.provider, chart.history]);
+}
+
+/** What a script runs: a change of it restarts the script. */
+function scriptSignature(script: DashboardScript): string {
   return JSON.stringify({
-    provider: chart.provider,
-    history: chart.history,
-    scripts: chart.scripts.map((s) => ({
-      id: s.id, path: s.path, inputs: s.inputs ?? {}, settings: s.settings ?? {},
-      tradeOnHistory: s.tradeOnHistory ?? true,
-    })),
+    id: script.id, path: script.path, inputs: script.inputs ?? {}, settings: script.settings ?? {},
+    tradeOnHistory: script.tradeOnHistory ?? true,
   });
+}
+
+/** What a chart's scripts run, in their order. */
+function scriptsSignature(chart: DashboardChart): string {
+  return JSON.stringify(chart.scripts.map(scriptSignature));
 }
 
 /** The inputs a dashboard script entry sets, short: `length 20, source close`. */
@@ -697,10 +705,13 @@ class DashboardSession {
         this.charts.set(key, next);
         if (this.isHidden(key)) this.paused.add(key);
         else void next.start();
-      } else if (chartSignature(run.config) !== chartSignature(chart)) {
+      } else if (candleSignature(run.config) !== candleSignature(chart)) {
         run.config = chart;
         // A stopped chart starts on its new config when its window opens
         if (!this.paused.has(key)) void run.start();
+      } else if (scriptsSignature(run.config) !== scriptsSignature(chart)) {
+        run.config = chart;
+        if (!this.paused.has(key)) run.updateScripts();
       } else {
         run.config = chart;
       }
@@ -992,6 +1003,24 @@ class DashboardSession {
   }
 }
 
+/** One run of a chart's script. */
+interface ScriptRun {
+  /** What it runs, as `scriptSignature` tells. */
+  signature: string;
+  feed: ScriptFeed;
+  /** Its bridge, once launched. */
+  bridge?: BridgeRun;
+  /** Replaced, removed or stopped with the chart: it may not launch, and its events are dropped. */
+  stopped: boolean;
+}
+
+/** What a script of a running chart is launched with. */
+interface ScriptLaunch {
+  env: LiveChartEnv;
+  /** The start of the candles' history. */
+  from: string;
+}
+
 /** One chart of a dashboard: its bridges, their merged stream, its iframe. */
 class ChartRun {
   private readonly stream = new ChartStream();
@@ -1002,7 +1031,13 @@ class ChartRun {
   stylePlots: Record<string, StylePlot[]> = {};
   /** Bumped on every (re)start: events of a superseded launch are dropped. */
   private generation = 0;
-  private runs: CandleRun[] = [];
+  private candles: CandleRun | undefined;
+  /** The running chart's stream; undefined while the chart is stopped. */
+  private feed: ChartFeed | undefined;
+  /** Set once the candles' history began: scripts can be launched. */
+  private launch: ScriptLaunch | undefined;
+  /** The runs of the chart's scripts, by script id. */
+  private readonly scriptRuns = new Map<string, ScriptRun>();
   private state: DashboardChartState = 'starting';
   private message: string | undefined;
   private readonly scriptStates = new Map<string, { state: ChartCellScript['state']; message?: string }>();
@@ -1178,11 +1213,64 @@ class ChartRun {
 
   stop(): void {
     this.generation++;
-    const runs = this.runs;
-    this.runs = [];
-    if (!runs.length) return;
-    const stop = Promise.all(runs.map(stopRun)).then(() => undefined);
+    this.feed = undefined;
+    this.launch = undefined;
+    for (const run of this.scriptRuns.values()) this.stopScript(run);
+    this.scriptRuns.clear();
+    if (this.candles) this.session.provider.trackStop(this.session.outputDir(this.key), stopRun(this.candles));
+    this.candles = undefined;
+  }
+
+  /** Stop one script's run; the next one with its id waits until its output files are free. */
+  private stopScript(run: ScriptRun): void {
+    run.stopped = true;
+    if (!run.bridge) return;
+    const stop = stopRun(run.bridge);
     this.session.provider.trackStop(this.session.outputDir(this.key), stop);
+    this.session.provider.trackStop(this.scriptOutput(run.feed.id), stop);
+  }
+
+  /** The key a script's output files are tracked by while its runner stops. */
+  private scriptOutput(id: string): string {
+    return path.join(this.session.outputDir(this.key), id);
+  }
+
+  /** The chart's scripts changed: start the new and the changed ones, stop the
+   * removed ones; the candles and the other scripts keep running. */
+  updateScripts(): void {
+    // Nothing runs, or the chart is too long to keep what its scripts sent
+    if (!this.feed?.canChange() || this.state === 'error' || this.state === 'stopped') {
+      void this.start();
+      return;
+    }
+    // Before the history begins there is no script to change: they launch with it
+    if (this.launch) this.syncScripts(this.feed, this.launch);
+  }
+
+  private syncScripts(feed: ChartFeed, launch: ScriptLaunch): void {
+    const scripts = this.config.scripts;
+    for (const [id, run] of this.scriptRuns) {
+      const script = scripts.find((s) => s.id === id);
+      if (script && scriptSignature(script) === run.signature) continue;
+      this.stopScript(run);
+      this.scriptRuns.delete(id);
+      this.scriptStates.delete(id);
+    }
+    feed.setScripts(scripts.map((s) => s.id));
+    for (const script of scripts) {
+      if (this.scriptRuns.has(script.id)) continue;
+      const kind = scriptKindOf(path.resolve(launch.env.workdir, script.path));
+      if (kind) this.scriptKinds.set(script.id, kind);
+      const run: ScriptRun = { signature: scriptSignature(script), feed: feed.addRun(script.id), stopped: false };
+      this.scriptRuns.set(script.id, run);
+      void this.launchScript(script, run, feed, launch);
+    }
+    this.settleState(feed);
+  }
+
+  /** The chart is live once its history is drawn. */
+  private settleState(feed: ChartFeed): void {
+    if (feed.isLive() && this.state === 'loading') this.setState('live');
   }
 
   /** (Re)start the chart on its current config. Until the new history is in,
@@ -1191,7 +1279,6 @@ class ChartRun {
     this.stop();
     const generation = this.generation;
     const current = (): boolean => generation === this.generation;
-    const config = this.config;
     this.scriptStates.clear();
     this.setState('starting');
     // The new runners write the same output files as the stopped ones, even
@@ -1204,12 +1291,8 @@ class ChartRun {
       this.setState('error', 'The Python environment is not set up.');
       return;
     }
-    const scripts = config.scripts;
-    for (const s of scripts) {
-      const kind = scriptKindOf(path.resolve(env.workdir, s.path));
-      if (kind) this.scriptKinds.set(s.id, kind);
-    }
-    const composer = new ChartComposer(scripts.map((s) => ({ id: s.id })), {
+    const { provider, history } = this.config;
+    const feed = new ChartFeed({
       emit: (event) => {
         if (!current()) return;
         for (const message of applyWithinLimit(this.stream, event)) {
@@ -1218,19 +1301,18 @@ class ChartRun {
       },
       schedule: (callback, ms) => void setTimeout(callback, ms),
     });
-    const bridgeRoot = vscode.Uri.joinPath(this.deps.context.extensionUri, 'python').fsPath;
+    this.feed = feed;
     const output = this.deps.output;
-    output.appendLine(`--- Dashboard ${this.session.name}: ${this.key} on ${config.provider}`);
+    output.appendLine(`--- Dashboard ${this.session.name}: ${this.key} on ${provider}`);
 
     let baseError: string | undefined;
     let baseErrorKind: string | undefined;
-    let scriptsLaunched = false;
     // The candles come from the workdir's shared candle process when it has a provider hub
     const base = await this.deps.candles.start({
       pythonBin: env.pythonBin,
       workdir: env.workdir,
-      provider: config.provider,
-      from: config.history,
+      provider,
+      from: history,
       onEvent: (event) => {
         if (!current()) return;
         switch (event.e) {
@@ -1238,15 +1320,14 @@ class ChartRun {
             this.setState('loading', downloadMessage(event));
             break;
           case 'start':
-            if (!scriptsLaunched) {
-              scriptsLaunched = true;
-              const from = new Date(event.range.from).toISOString();
-              for (const s of scripts) void this.launchScript(s, env, from, composer, current, bridgeRoot);
+            if (!this.launch) {
+              this.launch = { env, from: new Date(event.range.from).toISOString() };
+              this.syncScripts(feed, this.launch);
             }
-            this.setState('loading', scripts.length ? 'Running the scripts' : undefined);
+            this.setState('loading', this.config.scripts.length ? 'Running the scripts' : undefined);
             break;
           case 'feedStatus':
-            if (composer.isLive() || event.state === 'reconnecting') {
+            if (feed.isLive() || event.state === 'reconnecting') {
               this.setState(event.state === 'reconnecting' ? 'reconnecting' : event.state === 'live' ? 'live' : this.state);
             }
             break;
@@ -1256,10 +1337,10 @@ class ChartRun {
             if (event.traceback) output.appendLine(event.traceback);
             break;
         }
-        if (isChartEvent(event)) composer.base(event);
-        if (event.e === 'live' || (event.e === 'bars' && composer.isLive() && this.state !== 'live' &&
+        if (isChartEvent(event)) feed.base(event);
+        if (event.e === 'live' || (event.e === 'bars' && feed.isLive() && this.state !== 'live' &&
           this.state !== 'reconnecting')) {
-          if (composer.isLive()) this.setState('live');
+          if (feed.isLive()) this.setState('live');
         }
       },
       onLog: (line) => output.appendLine(`[${this.key}] ${line}`),
@@ -1268,7 +1349,7 @@ class ChartRun {
       base.kill();
       return;
     }
-    this.runs.push(base);
+    this.candles = base;
     const code = await base.exited;
     if (!current()) return;
     if (code !== 0 && !baseError) baseError = `the chart's runner exited with code ${code}`;
@@ -1287,15 +1368,17 @@ class ChartRun {
 
   private async launchScript(
     script: DashboardScript,
-    env: LiveChartEnv,
-    from: string,
-    composer: ChartComposer,
-    current: () => boolean,
-    bridgeRoot: string
+    run: ScriptRun,
+    feed: ChartFeed,
+    { env, from }: ScriptLaunch
   ): Promise<void> {
+    const send = (event: ChartEvent): void => {
+      feed.script(run.feed, event);
+      this.settleState(feed);
+    };
     const fail = (message: string): void => {
       this.deps.output.appendLine(`[${this.key}/${script.id}] ${message}`);
-      composer.slot(script.id, { e: 'error', message });
+      send({ e: 'error', message });
       this.setScript(script.id, 'error', message);
     };
     let scriptPath = path.resolve(env.workdir, script.path);
@@ -1303,27 +1386,29 @@ class ChartRun {
       try {
         const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(scriptPath));
         const compiled = await this.deps.compile.ensureCompiledForRun(doc);
-        if (!current()) return;
+        if (run.stopped) return;
         if (!compiled) {
           fail(`${script.path} did not compile; see the PyneIDE Compiler output.`);
           return;
         }
         scriptPath = compiled;
       } catch (err) {
-        if (current()) fail(err instanceof Error ? err.message : String(err));
+        if (!run.stopped) fail(err instanceof Error ? err.message : String(err));
         return;
       }
     }
-    if (!current()) return;
+    // The run it replaces writes the same output files
+    await this.session.provider.stopped(this.scriptOutput(script.id));
+    if (run.stopped) return;
     const hub = await this.deps.hubs.acquire(env.pythonBin, env.workdir);
-    if (!current()) {
+    if (run.stopped) {
       hub.release();
       return;
     }
     let error: string | undefined;
-    const run = BridgeRun.start({
+    const bridge = BridgeRun.start({
       pythonBin: env.pythonBin,
-      bridgeRoot,
+      bridgeRoot: vscode.Uri.joinPath(this.deps.context.extensionUri, 'python').fsPath,
       workdir: env.workdir,
       script: scriptPath,
       live: {
@@ -1341,7 +1426,7 @@ class ChartRun {
       // Several processes may run one script: none may rewrite its settings file
       env: { PYNE_SAVE_SCRIPT_TOML: '0', ...hub.env },
       onEvent: (event: BridgeEvent) => {
-        if (!current()) return;
+        if (run.stopped) return;
         if (event.e === 'error') {
           error = event.code ? `${event.code}: ${event.message}` : event.message;
           if (event.traceback) this.deps.output.appendLine(event.traceback);
@@ -1353,18 +1438,17 @@ class ChartRun {
         } else if (event.e === 'live') {
           this.setScript(script.id, 'running');
         }
-        if (isChartEvent(event)) composer.slot(script.id, event);
-        if (composer.isLive() && this.state === 'loading') this.setState('live');
+        if (isChartEvent(event)) send(event);
       },
       onLog: (line) => this.deps.output.appendLine(`[${this.key}/${script.id}] ${line}`),
     });
-    this.runs.push(run);
-    const code = await run.exited;
+    run.bridge = bridge;
+    const code = await bridge.exited;
     hub.release();
-    if (!current()) return;
+    if (run.stopped) return;
     if (!error) {
       error = code === 0 ? 'stopped' : `the script's runner exited with code ${code}`;
-      composer.slot(script.id, { e: 'end', bars: 0, cancelled: code === 0 });
+      send({ e: 'end', bars: 0, cancelled: code === 0 });
       this.setScript(script.id, 'error', error);
     }
   }

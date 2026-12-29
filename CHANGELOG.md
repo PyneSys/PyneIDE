@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runs from 17:00 to 17:00 New York, a week has five daily bars, and Sunday evening is part of
   Monday. They were cut at midnight UTC. Download existing Biquote daily and 4-hour data again.
 - The Biquote plugin needs PyneCore 6.18.2 or newer.
+- Adding, changing or removing a script of a dashboard chart starts or stops only that script. The
+  candles and the other scripts keep running; before, the whole chart loaded again.
 - Every script of a dashboard chart that does not draw on the candles gets a pane and a scale of its own.
 - Plots without a color, or with Pine's default blue, take different colors when several share a pane:
   the first is blue, the next ones follow a list. A blue fill goes with its lines.
