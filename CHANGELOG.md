@@ -5,7 +5,7 @@ All notable changes to the **PyneIDE** extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-29
 
 ### Changed
 
@@ -15,9 +15,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Biquote plugin needs PyneCore 6.18.2 or newer.
 - Adding, changing or removing a script of a dashboard chart starts or stops only that script. The
   candles and the other scripts keep running; before, the whole chart loaded again.
+- A dashboard's scripts run on the values set in the dashboard and otherwise on the script's own
+  defaults. The settings file beside the script (`.toml`) is no longer read or written for them, so
+  set the values you kept there in the dashboard. Other runs still use the file.
 - Every script of a dashboard chart that does not draw on the candles gets a pane and a scale of its own.
 - Plots without a color, or with Pine's default blue, take different colors when several share a pane:
   the first is blue, the next ones follow a list. A blue fill goes with its lines.
+- A trade's exit has an arrow and a label like its entry, with the order's comment or ID and its size.
+- The panel below the chart shows only for strategies; an indicator's chart takes its room.
+- In the settings form a source input is a list of the built-in series, and a time input is a date
+  and time in UTC.
+- New Pyne scripts start as Pyne Edge (`@pyne edge`). The Pyne library template declares
+  `@script.library` and exports its functions with `@export`, and takes the name you enter as its title.
+- The Pyne Edge check accepts a dictionary of named values returned from the script's main function.
 
 ### Added
 
@@ -32,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The chart's settings, source and re-run commands use the script file that was run. For a `.py`
+  run directly beside its `.pine`, they compiled the `.pine` first, or opened the Pine Script plans
+  when there was no API key.
+- On a dashboard chart, the lines, labels, boxes and tables of a script that draws on the candles are
+  on the price pane, not on the pane below.
+- A request to PyneSys or the plugin index that gets stuck ends with a timeout error instead of
+  waiting forever.
+- A color picked in the settings form keeps the opacity of the color it replaces.
+- The Pyne Edge check gives the same result on every Python version for names that Python's built-ins
+  and `pynecore.lib` share, and no longer fails on a very long `elif` chain.
 - Daily values of Biquote symbols that trade overnight, `request.security()` included, no longer
   belong to the previous trading day.
 - The date of a daily bar in the chart, the data window, the trade list and the data file lists is
@@ -41,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A fill stays on the chart when its first plot is hidden with `display.none`.
 - The chart's A (auto fit) button lights up as soon as a double-click on the price scale turns auto
   fit back on, not only at the next scroll.
+
+### Security
+
+- Checking a PyneSys API key sends the key in a request header, no longer in the URL.
 
 ## [1.1.2] - 2026-12-16
 
