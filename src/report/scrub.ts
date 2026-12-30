@@ -33,17 +33,32 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** One path separator; a doubled backslash is how Python's repr and JSON quote it. */
+const SEPARATOR = '(?:\\\\{1,2}|/)';
+
+function pathPattern(dir: string): string {
+  return dir
+    .split(/[\\/]/)
+    .map(escapeRegExp)
+    .join(SEPARATOR);
+}
+
 /**
  * A regex matching `dir` with either separator. Windows paths are matched
  * case-insensitively, since the same directory is logged with varying case
  * (`C:\Users` vs `c:\users`).
+ *
+ * The form relative to the filesystem root (`home/alex/...`) matches too: uv
+ * prints paths relative to its working directory, which can be `/`. A root of a
+ * single segment (`/root`) is left out, because it would match an ordinary word.
  */
 function rootPattern(dir: string): RegExp {
-  const pattern = dir
-    .replace(/[\\/]+$/, '')
-    .split(/[\\/]/)
-    .map(escapeRegExp)
-    .join('[\\\\/]');
+  const absolute = dir.replace(/[\\/]+$/, '');
+  const relative = absolute.replace(/^(?:[A-Za-z]:)?[\\/]+/, '');
+  let pattern = pathPattern(absolute);
+  if (/[\\/]/.test(relative)) {
+    pattern += `|(?<![\\w.~\\\\/-])${pathPattern(relative)}(?![\\w-])`;
+  }
   return new RegExp(pattern, process.platform === 'win32' ? 'gi' : 'g');
 }
 
@@ -71,7 +86,11 @@ export function scrubText(text: string, roots: ScrubRoots): string {
   // Home directories of other shapes (a path logged by a subprocess, a
   // different user, a container mount).
   result = result.replace(/(?:\/Users|\/home)\/[^/\s"':]+/g, '~');
-  result = result.replace(/[A-Za-z]:\\Users\\[^\\\s"':]+/gi, '~');
+  result = result.replace(/[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s"':]+/gi, '~');
+  result = result.replace(
+    /(?<![\w.~\\/-])(?:Users|home)(?:\\{1,2}|\/)[^\\/\s"':]+(?=[\\/])/g,
+    '~'
+  );
 
   // Credentials, unconditionally.
   result = result.replace(/Bearer\s+\S+/gi, 'Bearer <redacted>');

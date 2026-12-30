@@ -6,7 +6,8 @@
  * Needs no VSCode runtime, no Python and no network.
  *
  * Assertions:
- *   (a) scrubText replaces all five roots with both separators;
+ *   (a) scrubText replaces all five roots with both separators, also when the
+ *       path is relative to the filesystem root or has doubled backslashes;
  *   (b) scrubText removes JWTs, Bearer headers, `api_key = "..."` assignments
  *       and URL userinfo;
  *   (c) stripTracebackSource drops the quoted source and caret lines but keeps
@@ -123,6 +124,51 @@ function testScrub(): void {
   );
   check('(a) windows workdir -> <workdir>', win.includes('<workdir>\\scripts\\a.py'), win);
   check('(a) windows home -> ~', win.includes('~\\AppData'), win);
+
+  const linuxRoots: ScrubRoots = { workspace: '/home/alex/.work', home: '/home/alex' };
+  const expectScrubbed = (label: string, input: string, roots: ScrubRoots, want: string): void => {
+    const got = scrubText(input, roots);
+    check(`(a) ${label}`, got === want, got);
+  };
+  expectScrubbed(
+    'workspace without the leading slash',
+    'Activate with: source home/alex/.work/.pyneide/venv/bin/activate',
+    linuxRoots,
+    'Activate with: source <workspace>/.pyneide/venv/bin/activate'
+  );
+  expectScrubbed('home without the leading slash', 'in home/alex', linuxRoots, 'in ~');
+  expectScrubbed(
+    "another user's home without the leading slash",
+    'source home/other/x and Users/other/y',
+    linuxRoots,
+    'source ~/x and ~/y'
+  );
+  expectScrubbed(
+    'windows workspace without the drive',
+    'Users\\tester\\proj\\a.py',
+    winRoots,
+    '<workspace>\\a.py'
+  );
+  expectScrubbed(
+    'windows workspace with doubled backslashes',
+    "No such file: 'C:\\\\Users\\\\tester\\\\proj\\\\a.py'",
+    winRoots,
+    "No such file: '<workspace>\\\\a.py'"
+  );
+  expectScrubbed(
+    "another user's windows home with doubled backslashes",
+    "'C:\\\\Users\\\\other\\\\a.py'",
+    winRoots,
+    "'~\\\\a.py'"
+  );
+  expectScrubbed(
+    'file URL keeps its slashes',
+    'file:///home/alex/.work/a.py',
+    linuxRoots,
+    'file://<workspace>/a.py'
+  );
+  const ordinary = 'root of the home page, home/index.ts, https://example.com/a';
+  expectScrubbed('ordinary text untouched', ordinary, { home: '/root' }, ordinary);
 
   const secrets = [
     'Authorization: Bearer abc.def.ghi',
