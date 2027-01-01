@@ -288,6 +288,11 @@ export class ChartPanel {
           tab: 'properties',
         });
         break;
+      case 'editScript':
+        void vscode.commands.executeCommand('pyneide.editInputs', {
+          uri: vscode.Uri.file(chartScript(this.context, this.chartKey)),
+        });
+        break;
       case 'setCandleStyle':
         // The config change echoes back through ChartManager, which is what
         // actually applies it here and in every other open chart.
