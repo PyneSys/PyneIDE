@@ -38,6 +38,7 @@ jobs:
       - run: npm run check
       - run: npm run build
       - run: npm run test:data-select
+      - run: npm run test:chart-drawing
       - run: npm run test:grammar
       - run: npm run test:report
       - run: npm run test:agent-skills

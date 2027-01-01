@@ -37,10 +37,10 @@ assert.equal(Math.min(...fill(2, { show_last: 2 }).map(p => p[0])), 4,
 env.visibleFrom = 4;
 assert.equal(Math.max(...fill(2).map(p => p[0])), 5, 'future-only viewport must retain fill');
 paths.length = 0;
-drawAreas(env, [{ plotIndex: 0, meta: { id: 'a', kind: 'plot', offset: 2 }, fallbackColor: '#00FF00' }]);
+drawAreas(env, [{ plotIndex: 0, meta: { id: 'a', kind: 'plot', offset: 2 }, staticColor: '#00FF00' }]);
 assert.equal(Math.max(...paths.flat().map(p => p[0])), 5, 'area tail missing');
 paths.length = 0;
 drawSteplines(env, [{ plotIndex: 0, meta: { id: 'a', kind: 'plot', offset: 2, style: 'stepline' },
-  fallbackColor: '#00FF00' }]);
+  staticColor: '#00FF00' }]);
 assert.ok(paths.flat().some(p => p[0] === 5), 'stepline tail missing');
 console.log('PLOT OFFSET SMOKE OK: positive/negative/zero offsets, show_last, future viewport, area, steps');
