@@ -23,6 +23,7 @@
  * [charts.btc_1]
  * provider = "ccxt:BINANCE:BTC/USDT@1"
  * history = "-500"
+ * linked = false
  *
  * [[charts.btc_1.scripts]]
  * id = "ema_fast"
@@ -48,6 +49,9 @@
  * the dashboard opens as a separate window (to put on another screen). Every chart
  * is in exactly one layout: a chart no layout places joins the dashboard's own,
  * and a window without charts is no window.
+ *
+ * The charts move together, in all windows; one with `linked = false` moves on
+ * its own.
  *
  * A chart's `drawings` are the user's own: each point is a bar time and a
  * price, and a Fibonacci retracement also lists its `levels`
@@ -154,6 +158,8 @@ export interface DashboardChart {
   scripts: DashboardScript[];
   /** The user's drawings on the chart. */
   drawings?: DrawingRecord[];
+  /** False when the chart moves on its own; the others move together. */
+  linked?: false;
 }
 
 /** A further window of a dashboard. */
@@ -297,6 +303,10 @@ function parseChart(raw: unknown, key: string): DashboardChart {
     if (!Array.isArray(raw.drawings)) throw new DashboardFormatError(`${where}.drawings must be an array`);
     const drawings = raw.drawings.map((d, i) => parseDrawing(d, `${where}.drawings[${i}]`));
     if (drawings.length) chart.drawings = drawings;
+  }
+  if (raw.linked !== undefined) {
+    if (typeof raw.linked !== 'boolean') throw new DashboardFormatError(`${where}.linked must be true or false`);
+    if (!raw.linked) chart.linked = false;
   }
   return chart;
 }
@@ -478,6 +488,7 @@ export function serializeDashboard(d: Dashboard): string {
   const charts: Record<string, unknown> = {};
   for (const [key, chart] of Object.entries(d.charts)) {
     const c: Record<string, unknown> = { provider: chart.provider, history: chart.history };
+    if (chart.linked === false) c.linked = false;
     if (chart.scripts.length) c.scripts = chart.scripts.map(scriptToToml);
     const drawings = (chart.drawings ?? []).map(drawingToToml)
       .filter((d) => (d.points as unknown[]).length > 0);

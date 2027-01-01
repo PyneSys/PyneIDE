@@ -71,6 +71,16 @@ test('serializing and parsing again keeps the dashboard', () => {
   assert.deepEqual(plain(again), plain(d));
 });
 
+test('a chart is linked to the others unless the file says otherwise', () => {
+  const d = m.parseDashboard('[charts.a]\nprovider = "p"\n[charts.b]\nprovider = "p"\nlinked = false\n' +
+    '[charts.c]\nprovider = "p"\nlinked = true\n');
+  assert.deepEqual(plain([d.charts.a.linked, d.charts.b.linked, d.charts.c.linked]), [null, false, null]);
+  const text = m.serializeDashboard(d);
+  assert.equal(text.match(/linked/g).length, 1);
+  assert.equal(m.parseDashboard(text).charts.b.linked, false);
+  assert.throws(() => m.parseDashboard('[charts.a]\nprovider = "p"\nlinked = "no"'), /charts\.a\.linked must be true or false/);
+});
+
 test('a chart keeps its drawings: bar times and prices, style and Fibonacci levels', () => {
   const file = `[charts.a]
 provider = "ccxt:BINANCE:BTC/USDT@60"

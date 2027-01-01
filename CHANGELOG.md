@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A double-click on a script's plot in the chart opens the script's settings, on a dashboard too. The
   pointer turns into a hand over the plots.
+- The charts of a dashboard are linked, across its windows too. They show the crosshair at the same
+  time and move together, and a click on a bar brings it into sight on all of them. Charts of the same
+  timeframe also zoom together. The chain button in a chart's toolbar lets that chart move on its own.
 
 ## [1.2.0] - 2026-12-29
 

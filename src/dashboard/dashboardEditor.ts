@@ -32,6 +32,7 @@ import {
   type ChartCellScript,
   type ChartEvent,
   type ChartInMessage,
+  type ChartLink,
   type ChartOutMessage,
   type ScriptStyle,
   type StylePlot,
@@ -429,6 +430,8 @@ class DashboardSession {
   /** The windows open with the file's changes once the dashboard has taken
    * those VS Code restores (see {@link DashboardSession.openWindows}). */
   private windowsStarted = false;
+  /** Where the linked charts are, for a window that loads later. */
+  private linkedView: ChartLink | undefined;
   private disposed = false;
   private env: Promise<LiveChartEnv | undefined> | undefined;
   /** Edits are applied one after the other, each on the file the last one left. */
@@ -755,8 +758,13 @@ class DashboardSession {
           charts: Object.fromEntries([...this.charts]
             .filter(([key]) => this.chartWindows.get(key) === page.window)
             .map(([key, run]) => [key, run.view()])),
+          windows: Object.keys(this.dashboard.windows).length > 0,
         };
     void page.panel.webview.postMessage({ type: 'view', view } satisfies DashboardInMessage);
+  }
+
+  private postLink(page: DashboardPage, link: ChartLink): void {
+    if (page.ready) void page.panel.webview.postMessage({ type: 'link', link } satisfies DashboardInMessage);
   }
 
   /** The open page that shows chart `key`. */
@@ -775,6 +783,12 @@ class DashboardSession {
   /** Whether chart `key` can be dragged to another place: its window holds another chart. */
   chartMovable(key: string): boolean {
     return this.dashboard !== undefined && layoutKeys(layoutOf(this.dashboard, this.chartWindows.get(key))).length > 1;
+  }
+
+  /** Whether a chart moves together with the others, which may be in other windows;
+   * undefined while it is the only one. */
+  chartLinked(chart: DashboardChart): boolean | undefined {
+    return this.dashboard && Object.keys(this.dashboard.charts).length > 1 ? chart.linked !== false : undefined;
   }
 
   /** A chart's toolbar or Layers menu asked for a cell action. */
@@ -802,6 +816,15 @@ class DashboardSession {
         break;
       case 'addChartWindow':
         await this.addChart(undefined, undefined, NEW_WINDOW);
+        break;
+      case 'setLinked':
+        await this.edit((d) => {
+          const chart = d.charts[key];
+          if (!chart) return undefined;
+          if (action.linked) delete chart.linked;
+          else chart.linked = false;
+          return d;
+        });
         break;
       case 'restart':
         void this.charts.get(key)?.start();
@@ -857,6 +880,14 @@ class DashboardSession {
         page.ready = true;
         for (const [key, run] of this.charts) if (this.chartWindows.get(key) === page.window) run.frameGone();
         this.postPageView(page);
+        if (this.linkedView) this.postLink(page, this.linkedView);
+        break;
+      case 'link':
+        // The page has told its own charts
+        if (msg.link.kind === 'view') this.linkedView = { ...msg.link, reveal: undefined };
+        for (const other of [this.main, ...this.windows.values()]) {
+          if (other !== page) this.postLink(other, msg.link);
+        }
         break;
       case 'frame':
         // A chart page left behind in a window the chart has just left
@@ -1089,6 +1120,7 @@ class ChartRun {
       addChartBlocked: this.session.addChartBlocked(),
       movable: this.session.chartMovable(this.key),
       windows: true,
+      linked: this.session.chartLinked(this.config),
       drawings: {
         symbol: providerSymbol(this.config.provider),
         timeframe: providerTimeframe(this.config.provider) ?? '',
