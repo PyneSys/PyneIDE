@@ -5,7 +5,7 @@ All notable changes to the **PyneIDE** extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.1] - 2027-01-02
 
 ### Added
 
@@ -14,6 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The charts of a dashboard are linked, across its windows too. They show the crosshair at the same
   time and move together, and a click on a bar brings it into sight on all of them. Charts of the same
   timeframe also zoom together. The chain button in a chart's toolbar lets that chart move on its own.
+
+### Fixed
+
+- A problem report no longer contains your user name from paths that uv prints without the leading
+  slash, or from Windows paths with doubled backslashes.
+
+### Security
+
+- Updated the bundled `minimatch` to 11.0.33, which fixes excessive CPU and memory use with some
+  patterns (GHSA-69rp-mmxg-f33g, GHSA-p9q2-3w37-w9wr, GHSA-x3pc-7mcg-p4r2).
 
 ## [1.2.0] - 2026-12-29
 
